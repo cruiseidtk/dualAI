@@ -1,8 +1,6 @@
 from enum import Enum
-from typing import Annotated
 from pydantic import BaseModel, Field
 from dualai.schemas.action import ActionResult
-from dualai.schemas._validators import HttpUrlStr
 
 
 class WtermErrorType(str, Enum):
@@ -30,7 +28,7 @@ class Interactable(BaseModel):
 
 class Observation(BaseModel):
     step: int = Field(ge=0)
-    url: Annotated[HttpUrlStr, Field(max_length=2_048)]
+    url: str = Field(max_length=2_048)
     title: str = Field(default="", max_length=512)
     aria_snapshot: str = Field(default="", max_length=32_000)
     interactables: list[Interactable] = Field(default_factory=list, max_length=500)

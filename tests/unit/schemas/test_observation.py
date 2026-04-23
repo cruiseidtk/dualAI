@@ -31,6 +31,9 @@ def test_observation_rejects_overlong_aria():
         Observation(step=0, url="https://x", aria_snapshot="a" * 32_001)
 
 
-def test_observation_rejects_non_http_url():
-    with pytest.raises(ValidationError):
-        Observation(step=0, url="javascript:alert(1)")
+def test_observation_allows_about_blank():
+    # Observation.url is passively observed from the browser; it doesn't need
+    # scheme validation (that's enforced on Goto.url / PlannerResult.issue_url).
+    # about:blank appears naturally between navigations.
+    obs = Observation(step=0, url="about:blank")
+    assert obs.url == "about:blank"
