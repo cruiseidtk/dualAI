@@ -22,6 +22,7 @@ async def test_executor_returns_action():
         ]
     )
     ex = Executor(llm=llm)
-    a = await ex.act(next_goal="click submit", observation=obs)
+    a, usage = await ex.act(next_goal="click submit", observation=obs)
     assert isinstance(a, Click)
     assert a.index == 0
+    assert usage.model == "fake"

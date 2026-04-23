@@ -15,9 +15,11 @@ async def test_returns_scripted_values_in_order():
             Scripted(schema=_Out, payload={"x": 2}),
         ]
     )
-    a = await c.complete_json(system="s", user="u", schema=_Out, max_tokens=100)
-    b = await c.complete_json(system="s", user="u", schema=_Out, max_tokens=100)
+    a, a_usage = await c.complete_json(system="s", user="u", schema=_Out, max_tokens=100)
+    b, b_usage = await c.complete_json(system="s", user="u", schema=_Out, max_tokens=100)
     assert a.x == 1 and b.x == 2
+    assert a_usage.model == "fake"
+    assert b_usage.output_tokens == 64
 
 
 @pytest.mark.asyncio

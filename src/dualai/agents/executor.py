@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from dualai.llm.client import LLMClient
+from dualai.llm.client import LLMClient, LLMUsage
 from dualai.llm.prompts import executor_system, executor_user
 from dualai.schemas.action import Action
 from dualai.schemas.observation import Observation
@@ -19,11 +19,13 @@ class Executor:
         self._llm = llm
         self._max_tokens = max_tokens
 
-    async def act(self, *, next_goal: str, observation: Observation) -> Action:
-        envelope = await self._llm.complete_json(
+    async def act(
+        self, *, next_goal: str, observation: Observation
+    ) -> tuple[Action, LLMUsage]:
+        envelope, usage = await self._llm.complete_json(
             system=executor_system(),
             user=executor_user(next_goal=next_goal, observation=observation),
             schema=_ExecutorEnvelope,
             max_tokens=self._max_tokens,
         )
-        return envelope.action_payload
+        return envelope.action_payload, usage

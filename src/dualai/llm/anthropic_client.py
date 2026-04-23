@@ -5,6 +5,8 @@ import os
 from anthropic import AsyncAnthropic
 from pydantic import BaseModel
 
+from dualai.llm.client import LLMUsage
+
 DEFAULT_MODEL_PLANNER = "claude-haiku-4-5-20251001"
 DEFAULT_MODEL_EXECUTOR = "claude-sonnet-4-6"
 
@@ -23,7 +25,7 @@ class AnthropicLLMClient:
         user: str,
         schema: type[M],
         max_tokens: int,
-    ) -> M:
+    ) -> tuple[M, LLMUsage]:
         tool = {
             "name": "emit",
             "description": "Emit structured JSON output.",
@@ -39,7 +41,12 @@ class AnthropicLLMClient:
         )
         for block in msg.content:
             if block.type == "tool_use" and block.name == "emit":
-                return schema.model_validate(block.input)
+                usage = LLMUsage(
+                    model=self._model,
+                    input_tokens=msg.usage.input_tokens,
+                    output_tokens=msg.usage.output_tokens,
+                )
+                return schema.model_validate(block.input), usage
         raise RuntimeError(
             f"model did not emit structured output: {msg.content!r}"
         )

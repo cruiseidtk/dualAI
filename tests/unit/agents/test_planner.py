@@ -24,9 +24,10 @@ async def test_planner_returns_validated_decision():
         ]
     )
     p = Planner(llm=llm)
-    d = await p.decide(goal="open issue", observation=_obs())
+    d, usage = await p.decide(goal="open issue", observation=_obs())
     assert d.done is False
     assert d.next_goal == "go to repo issues page"
+    assert usage.model == "fake"
 
 
 @pytest.mark.asyncio
@@ -44,6 +45,6 @@ async def test_planner_terminal_done():
         ]
     )
     p = Planner(llm=llm)
-    d = await p.decide(goal="open issue", observation=_obs())
+    d, _ = await p.decide(goal="open issue", observation=_obs())
     assert d.done
     assert d.result.issue_url.endswith("/issues/1")
