@@ -1,3 +1,5 @@
+import pytest
+from pydantic import ValidationError
 from dualai.schemas.observation import (
     Observation, Interactable, WtermError, WtermErrorType,
 )
@@ -22,3 +24,13 @@ def test_observation_round_trip():
 def test_wterm_error_types_enum():
     e = WtermError(type=WtermErrorType.timeout, message="x", recoverable=True)
     assert e.type == "timeout"
+
+
+def test_observation_rejects_overlong_aria():
+    with pytest.raises(ValidationError):
+        Observation(step=0, url="https://x", aria_snapshot="a" * 32_001)
+
+
+def test_observation_rejects_non_http_url():
+    with pytest.raises(ValidationError):
+        Observation(step=0, url="javascript:alert(1)")

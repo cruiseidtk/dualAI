@@ -8,5 +8,5 @@ class Constraints(BaseModel):
 
 
 class Task(BaseModel):
-    goal: str = Field(min_length=1)
+    goal: str = Field(min_length=1, max_length=4_000)
     constraints: Constraints = Field(default_factory=Constraints)

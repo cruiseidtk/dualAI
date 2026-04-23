@@ -1,10 +1,11 @@
 from typing import Annotated, Literal, Union
 from pydantic import BaseModel, Field
+from dualai.schemas._validators import HttpUrlStr
 
 
 class Goto(BaseModel):
     action: Literal["goto"] = "goto"
-    url: str
+    url: HttpUrlStr
 
 
 class Click(BaseModel):
@@ -12,7 +13,7 @@ class Click(BaseModel):
     index: int = Field(ge=0)
 
 
-class Type(BaseModel):
+class TypeText(BaseModel):
     action: Literal["type"] = "type"
     index: int = Field(ge=0)
     text: str
@@ -46,7 +47,7 @@ class Noop(BaseModel):
 
 
 Action = Annotated[
-    Union[Goto, Click, Type, Wait, Scroll, Extract, Noop],
+    Union[Goto, Click, TypeText, Wait, Scroll, Extract, Noop],
     Field(discriminator="action"),
 ]
 

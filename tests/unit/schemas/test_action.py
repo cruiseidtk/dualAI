@@ -1,7 +1,7 @@
 import pytest
 from pydantic import TypeAdapter, ValidationError
 from dualai.schemas.action import (
-    Action, Goto, Click, Type, Wait, Scroll, Extract, Noop, ActionResult,
+    Action, Goto, Click, TypeText, Wait, Scroll, Extract, Noop, ActionResult,
 )
 
 ActionAdapter = TypeAdapter(Action)
@@ -12,7 +12,7 @@ def test_parses_each_primitive():
     assert isinstance(ActionAdapter.validate_python({"action": "click", "index": 1}), Click)
     assert isinstance(
         ActionAdapter.validate_python({"action": "type", "index": 0, "text": "hi"}),
-        Type,
+        TypeText,
     )
     assert isinstance(
         ActionAdapter.validate_python({"action": "wait", "for": "load"}),
@@ -48,3 +48,19 @@ def test_action_result_ok_and_error():
     assert r.error is None
     e = ActionResult(ok=False, action="click", error="not interactable")
     assert e.ok is False
+
+
+def test_action_round_trip_goto():
+    a = ActionAdapter.validate_python({"action": "goto", "url": "https://x"})
+    dumped = a.model_dump(mode="json")
+    assert ActionAdapter.validate_python(dumped) == a
+
+
+def test_goto_rejects_javascript_url():
+    with pytest.raises(ValidationError):
+        ActionAdapter.validate_python({"action": "goto", "url": "javascript:alert(1)"})
+
+
+def test_goto_rejects_file_url():
+    with pytest.raises(ValidationError):
+        ActionAdapter.validate_python({"action": "goto", "url": "file:///etc/passwd"})

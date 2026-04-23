@@ -19,3 +19,8 @@ def test_task_rejects_empty_goal():
 def test_task_rejects_non_positive_max_steps():
     with pytest.raises(ValidationError):
         Task(goal="x", constraints=Constraints(max_steps=0))
+
+
+def test_task_round_trip():
+    t = Task(goal="x")
+    assert Task.model_validate(t.model_dump(mode="json")) == t

@@ -27,3 +27,11 @@ def test_done_without_result_fails():
 def test_in_progress_without_next_goal_fails():
     with pytest.raises(ValidationError):
         PlannerDecision(thought="x", done=False)
+
+
+def test_planner_decision_round_trip():
+    d = PlannerDecision(
+        thought="done", done=True,
+        result=PlannerResult(issue_url="https://github.com/o/r/issues/1"),
+    )
+    assert PlannerDecision.model_validate(d.model_dump(mode="json")) == d

@@ -1,8 +1,9 @@
 from pydantic import BaseModel, model_validator
+from dualai.schemas._validators import HttpUrlStr
 
 
 class PlannerResult(BaseModel):
-    issue_url: str
+    issue_url: HttpUrlStr
 
 
 class PlannerDecision(BaseModel):
