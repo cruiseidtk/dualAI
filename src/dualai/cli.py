@@ -222,7 +222,7 @@ async def _run_main(
 
 
 async def _executor_main(
-    executor_backend: str | None, *, workdir: Path
+    executor_backend: str | None, *, workdir: Path, quiet: bool = False
 ) -> int:
     configure_logging()
 
@@ -244,11 +244,20 @@ async def _executor_main(
     def tool_host_factory(start_url: str | None):
         return make_tool_host(start_url=start_url, workdir=workdir)
 
+    # Local-only sink so the executor terminal shows what it received,
+    # decided, and reported — matching the planner CLI's verbosity.
+    broadcaster = (
+        None
+        if quiet
+        else TeeBroadcaster(inner=None, sink=_print_event)
+    )
+
     try:
         await run_executor_loop(
             executor=executor,
             server=server,
             tool_host_factory=tool_host_factory,
+            broadcaster=broadcaster,
         )
         return 0
     finally:
@@ -264,6 +273,7 @@ async def _planner_main(
     publish: bool,
     planner_backend: str | None,
     control_port: int,
+    quiet: bool = False,
 ) -> int:
     configure_logging()
 
@@ -289,10 +299,10 @@ async def _planner_main(
         )
         return 2
 
-    broadcaster: EventBroadcaster | None = None
+    tcp_broadcaster: EventBroadcaster | None = None
     if publish:
-        broadcaster = EventBroadcaster()
-        wport = await broadcaster.start()
+        tcp_broadcaster = EventBroadcaster()
+        wport = await tcp_broadcaster.start()
         WATCH_PORT_FILE.parent.mkdir(parents=True, exist_ok=True)
         WATCH_PORT_FILE.write_text(str(wport))
         print(
@@ -300,6 +310,14 @@ async def _planner_main(
             f"`dualai watch` in another terminal",
             file=sys.stderr,
         )
+
+    # Local rendering on the planner's own terminal in addition to the
+    # TCP fanout for `dualai watch` — same pattern as `dualai run`.
+    broadcaster = (
+        tcp_broadcaster
+        if quiet
+        else TeeBroadcaster(inner=tcp_broadcaster, sink=_print_event)
+    )
 
     try:
         result = await run_planner_loop(
@@ -316,8 +334,8 @@ async def _planner_main(
         return 0 if result.status == "done" else 1
     finally:
         await client.close()
-        if broadcaster is not None:
-            await broadcaster.stop()
+        if tcp_broadcaster is not None:
+            await tcp_broadcaster.stop()
             with contextlib.suppress(FileNotFoundError):
                 WATCH_PORT_FILE.unlink()
 
@@ -381,7 +399,9 @@ def _cmd_executor(args: argparse.Namespace) -> int:
         )
         return 2
     return asyncio.run(
-        _executor_main(executor_backend=backend, workdir=workdir)
+        _executor_main(
+            executor_backend=backend, workdir=workdir, quiet=args.quiet
+        )
     )
 
 
@@ -408,6 +428,7 @@ def _cmd_planner(args: argparse.Namespace) -> int:
             publish=not args.no_watch,
             planner_backend=backend,
             control_port=port,
+            quiet=args.quiet,
         )
     )
 
@@ -559,6 +580,14 @@ def _build_parser() -> argparse.ArgumentParser:
             "tasks; the LLM must `goto` if it later needs a browser)"
         ),
     )
+    planner.add_argument(
+        "--quiet",
+        action="store_true",
+        help=(
+            "suppress live event rendering on this terminal "
+            "(only the final JSON result is printed)"
+        ),
+    )
     planner.set_defaults(func=_cmd_planner)
 
     executor = sub.add_parser(
@@ -584,6 +613,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "cwd-jail root for shell + filesystem tools "
             "(default: current working directory)"
         ),
+    )
+    executor.add_argument(
+        "--quiet",
+        action="store_true",
+        help="suppress live event rendering on this terminal",
     )
     executor.set_defaults(func=_cmd_executor)
 

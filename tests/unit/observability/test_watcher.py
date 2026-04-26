@@ -50,10 +50,53 @@ def test_render_returns_none_for_unknown_type():
     assert render({"type": "weird"}) is None
 
 
+def test_render_executor_recv_start_shows_goal():
+    out = render(
+        {
+            "type": "executor_recv_start",
+            "step": 0,
+            "goal": "open issue",
+            "start_url": "https://example.com",
+        }
+    )
+    assert out is not None
+    assert "open issue" in out
+
+
+def test_render_executor_recv_goal_shows_next_goal():
+    out = render(
+        {"type": "executor_recv_goal", "step": 1, "next_goal": "click submit"}
+    )
+    assert out is not None
+    assert "click submit" in out
+    assert "step 1" in out
+
+
+def test_render_executor_recv_end_marker():
+    out = render(
+        {"type": "executor_recv_end", "step": 2, "status": "done"}
+    )
+    assert out is not None
+    assert "end" in out.lower()
+
+
+def test_render_executor_fault_shows_error():
+    out = render(
+        {"type": "executor_fault", "step": 3, "error": "backend exploded"}
+    )
+    assert out is not None
+    assert "backend exploded" in out
+    assert "fault" in out.lower()
+
+
 def test_role_filters_contract():
     assert ROLE_FILTERS["planner"] == {"planner", "done", "aborted"}
     assert ROLE_FILTERS["executor"] == {
         "executor",
+        "executor_recv_start",
+        "executor_recv_goal",
+        "executor_recv_end",
+        "executor_fault",
         "action_result",
         "done",
         "aborted",

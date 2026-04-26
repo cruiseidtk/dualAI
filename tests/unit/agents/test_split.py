@@ -181,6 +181,129 @@ async def test_split_aborts_on_max_steps():
     assert result.reason == "max_steps"
 
 
+class _CapturingBroadcaster:
+    """Minimal stand-in for EventBroadcaster — captures published events
+    so the executor's local perspective can be asserted in tests."""
+
+    def __init__(self) -> None:
+        self.events: list[dict] = []
+
+    async def publish(self, event: dict) -> None:
+        self.events.append(event)
+
+    async def start(self, **_: object) -> None:
+        return None
+
+    async def stop(self) -> None:  # pragma: no cover - parity stub
+        return None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_split_executor_publishes_local_events():
+    server, client = await _connected_pair()
+    dest = FakePage(
+        url="https://github.com/o/r/issues/1",
+        title="Issue 1",
+        interactables=[],
+    )
+
+    def tool_host_factory(_url):
+        return FakeBrowser(
+            initial_page=_page(), transitions={("click", 0): dest}
+        )
+
+    task = Task(goal="open issue", start_url="https://example.com")
+    planner = _planner_with_done()
+    executor = _executor_with_click()
+    sink = _CapturingBroadcaster()
+
+    exec_task = asyncio.create_task(
+        run_executor_loop(
+            executor=executor,
+            server=server,
+            tool_host_factory=tool_host_factory,
+            broadcaster=sink,
+        )
+    )
+    try:
+        await asyncio.wait_for(
+            run_planner_loop(task=task, planner=planner, client=client),
+            timeout=2.0,
+        )
+        await asyncio.wait_for(exec_task, timeout=1.0)
+    finally:
+        await client.close()
+        await server.stop()
+
+    types = [e["type"] for e in sink.events]
+    assert "executor_recv_start" in types
+    assert "executor_recv_goal" in types
+    assert "executor" in types
+    assert "action_result" in types
+    assert "executor_recv_end" in types
+
+    recv_goal = next(e for e in sink.events if e["type"] == "executor_recv_goal")
+    assert recv_goal["next_goal"] == "click submit"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_split_executor_publishes_fault_event():
+    server, client = await _connected_pair()
+
+    def tool_host_factory(_url):
+        return FakeBrowser(initial_page=_page())
+
+    planner = Planner(
+        llm=FakeLLMClient(
+            [
+                Scripted(
+                    schema=PlannerDecision,
+                    payload={
+                        "thought": "click",
+                        "next_goal": "click submit",
+                        "done": False,
+                    },
+                )
+            ]
+        )
+    )
+
+    class _BoomExecutor(Executor):
+        def __init__(self) -> None:
+            super().__init__(llm=FakeLLMClient([]))
+
+        async def act(self, *, next_goal, observation):
+            raise RuntimeError("backend exploded")
+
+    task = Task(goal="x", start_url="https://example.com")
+    sink = _CapturingBroadcaster()
+    exec_task = asyncio.create_task(
+        run_executor_loop(
+            executor=_BoomExecutor(),
+            server=server,
+            tool_host_factory=tool_host_factory,
+            broadcaster=sink,
+        )
+    )
+    try:
+        await asyncio.wait_for(
+            run_planner_loop(task=task, planner=planner, client=client),
+            timeout=2.0,
+        )
+        await asyncio.wait_for(exec_task, timeout=1.0)
+    finally:
+        await client.close()
+        await server.stop()
+
+    fault = next(
+        (e for e in sink.events if e["type"] == "executor_fault"), None
+    )
+    assert fault is not None
+    assert fault["error"] == "backend exploded"
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_split_aborts_on_executor_fault():

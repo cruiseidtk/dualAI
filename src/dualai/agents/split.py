@@ -277,6 +277,16 @@ async def run_executor_loop(
             f"executor: expected Start, got {type(start_msg).__name__}"
         )
 
+    await _publish(
+        broadcaster,
+        {
+            "type": "executor_recv_start",
+            "step": 0,
+            "goal": start_msg.goal,
+            "start_url": start_msg.start_url,
+        },
+    )
+
     host = tool_host_factory(start_msg.start_url)
     await host.start()
 
@@ -290,10 +300,29 @@ async def run_executor_loop(
             try:
                 msg = await server.recv()
             except ChannelClosed:
+                await _publish(
+                    broadcaster,
+                    {"type": "executor_recv_end", "step": step,
+                     "reason": "planner_disconnected"},
+                )
                 return
             if isinstance(msg, End):
+                await _publish(
+                    broadcaster,
+                    {"type": "executor_recv_end", "step": step,
+                     "status": msg.status, "reason": msg.reason},
+                )
                 return
             assert isinstance(msg, NextGoal)
+
+            await _publish(
+                broadcaster,
+                {
+                    "type": "executor_recv_goal",
+                    "step": msg.step,
+                    "next_goal": msg.next_goal,
+                },
+            )
 
             try:
                 action, usage = await executor.act(
@@ -302,6 +331,14 @@ async def run_executor_loop(
             except Exception as exc:  # noqa: BLE001
                 await server.send(
                     ExecutorFault(step=step + 1, error=str(exc))
+                )
+                await _publish(
+                    broadcaster,
+                    {
+                        "type": "executor_fault",
+                        "step": step + 1,
+                        "error": str(exc),
+                    },
                 )
                 continue
 
@@ -313,6 +350,29 @@ async def run_executor_loop(
                 update={"last_action_result": action_result}
             )
             new_obs = _attach_ring(new_obs, tool_ring)
+            await _publish(
+                broadcaster,
+                {
+                    "type": "executor",
+                    "step": step,
+                    "action": action.model_dump(mode="json"),
+                    "tokens_in": usage.input_tokens,
+                    "tokens_out": usage.output_tokens,
+                },
+            )
+            await _publish(
+                broadcaster,
+                {
+                    "type": "action_result",
+                    "step": step,
+                    "ok": action_result.ok,
+                    "error": action_result.error,
+                    "extracted": action_result.extracted_value,
+                    "text": action_result.text,
+                    "exit_code": action_result.exit_code,
+                    "truncated": action_result.truncated,
+                },
+            )
             await server.send(
                 StepReport(
                     step=step,

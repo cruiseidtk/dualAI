@@ -49,9 +49,17 @@ dualai planner                        # GitHub URL auto-derived from cwd's git r
 dualai planner --no-url               # pure code/shell task, no browser intent
 dualai planner "open an issue titled 'login bug' on the current repo"
 
-# Terminal 3 — optional live watcher
+# Terminal 3 — optional aggregator (full cross-process stream)
 dualai watch
 ```
+
+Both planner and executor terminals stream their own perspective of the
+loop live (planner thoughts + executor reports on the planner side;
+incoming goals + emitted actions + tool results on the executor side).
+Pass `--quiet` to either command to suppress the inline stream and keep
+only the final result / startup banner. `dualai watch` is still useful
+when observing from a third machine or aggregating both sides into one
+log.
 
 On startup each side detects which LLM backends are usable — env API
 keys (`ANTHROPIC_API_KEY`, also reports `OPENAI_API_KEY`,

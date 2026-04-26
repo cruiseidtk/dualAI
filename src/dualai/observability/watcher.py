@@ -17,7 +17,16 @@ MAGENTA = "\033[35m"
 
 ROLE_FILTERS: dict[str | None, set[str] | None] = {
     "planner": {"planner", "done", "aborted"},
-    "executor": {"executor", "action_result", "done", "aborted"},
+    "executor": {
+        "executor",
+        "executor_recv_start",
+        "executor_recv_goal",
+        "executor_recv_end",
+        "executor_fault",
+        "action_result",
+        "done",
+        "aborted",
+    },
     None: None,  # show all
 }
 
@@ -74,6 +83,34 @@ def _fmt_end(e: dict[str, Any]) -> str:
     return f"{RED}══ aborted: {e.get('reason', '?')}{RESET}"
 
 
+def _fmt_executor_recv_start(e: dict[str, Any]) -> str:
+    goal = (e.get("goal") or "").strip()
+    url = e.get("start_url")
+    suffix = f"  {DIM}url={url}{RESET}" if url else ""
+    return f"{CYAN}[step 0]{RESET} {YELLOW}▶  start{RESET}  {goal}{suffix}"
+
+
+def _fmt_executor_recv_goal(e: dict[str, Any]) -> str:
+    step = e.get("step", "?")
+    goal = (e.get("next_goal") or "").strip()
+    return (
+        f"{CYAN}[step {step}]{RESET} {YELLOW}◀  recv next_goal{RESET}  {goal}"
+    )
+
+
+def _fmt_executor_recv_end(e: dict[str, Any]) -> str:
+    step = e.get("step", "?")
+    status = e.get("status") or e.get("reason") or ""
+    suffix = f"  {DIM}({status}){RESET}" if status else ""
+    return f"{CYAN}[step {step}]{RESET} {YELLOW}■  end{RESET}{suffix}"
+
+
+def _fmt_executor_fault(e: dict[str, Any]) -> str:
+    step = e.get("step", "?")
+    err = e.get("error", "")
+    return f"{CYAN}[step {step}]{RESET} {RED}✗  executor fault{RESET}  {err}"
+
+
 def render(event: dict[str, Any]) -> str | None:
     """Return a formatted line for the given event, or None to skip."""
     t = event.get("type")
@@ -83,6 +120,14 @@ def render(event: dict[str, Any]) -> str | None:
         return _fmt_executor(event)
     if t == "action_result":
         return _fmt_action_result(event)
+    if t == "executor_recv_start":
+        return _fmt_executor_recv_start(event)
+    if t == "executor_recv_goal":
+        return _fmt_executor_recv_goal(event)
+    if t == "executor_recv_end":
+        return _fmt_executor_recv_end(event)
+    if t == "executor_fault":
+        return _fmt_executor_fault(event)
     if t in ("done", "aborted"):
         return _fmt_end(event)
     return None
