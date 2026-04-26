@@ -53,6 +53,12 @@ async def test_claude_cli_unwraps_envelope_and_validates(monkeypatch):
     assert usage.input_tokens > 0
 
 
+def test_codex_cli_skips_git_repo_check():
+    """Codex's safety guard rejects non-git cwds. dualai jails fs/shell
+    tools itself, so the check just blocks legitimate non-git workdirs."""
+    assert "--skip-git-repo-check" in CodexCliClient.cmd
+
+
 @pytest.mark.asyncio
 async def test_codex_cli_parses_plain_json(monkeypatch):
     _patch_subprocess(monkeypatch, [b'{"name":"ball","size":1}'])

@@ -146,13 +146,19 @@ class ClaudeCodeCliClient(CliLLMClient):
 
 
 class CodexCliClient(CliLLMClient):
-    """`codex exec "<prompt>"` — OpenAI Codex CLI non-interactive.
+    """`codex exec --skip-git-repo-check "<prompt>"` — OpenAI Codex CLI
+    non-interactive.
 
     Output is plain text (sometimes wrapped in markdown code fences).
     `extract_json_block` handles both.
+
+    `--skip-git-repo-check` disables Codex's "must be inside a trusted
+    git repo" guard. dualai is the only thing writing files, and its
+    own filesystem tool jails to `--workdir`; Codex here is purely an
+    LLM stand-in and never touches the FS.
     """
 
-    cmd = ["codex", "exec"]
+    cmd = ["codex", "exec", "--skip-git-repo-check"]
     model_name = "codex-cli"
 
     def _extract_text(self, raw: str) -> str:
