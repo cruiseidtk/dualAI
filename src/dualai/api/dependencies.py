@@ -14,7 +14,6 @@ class AgentBundle:
     browser: BrowserDriver
     planner: Planner
     executor: Executor
-    domain_allowlist: set[str]
 
 
 AgentBuilder = Callable[[Task], AgentBundle]

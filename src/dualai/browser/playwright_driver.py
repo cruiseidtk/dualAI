@@ -4,13 +4,20 @@ from playwright.async_api import async_playwright, Browser, BrowserContext, Page
 from dualai.schemas.action import Action, ActionResult
 from dualai.schemas.observation import Observation
 from dualai.browser.indexer import build_index
-from dualai.browser.session import github_pat, storage_state_path
+from dualai.browser.session import storage_state_path
 
 
 class PlaywrightDriver:
-    def __init__(self, *, headless: bool = True, start_url: str = "https://github.com") -> None:
+    def __init__(
+        self,
+        *,
+        start_url: str,
+        headless: bool = True,
+        slow_mo: int = 0,
+    ) -> None:
         self._headless = headless
         self._start_url = start_url
+        self._slow_mo = slow_mo
         self._pw = None
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
@@ -19,21 +26,14 @@ class PlaywrightDriver:
 
     async def start(self) -> None:
         self._pw = await async_playwright().start()
-        self._browser = await self._pw.chromium.launch(headless=self._headless)
+        self._browser = await self._pw.chromium.launch(
+            headless=self._headless, slow_mo=self._slow_mo
+        )
         storage = storage_state_path()
         ctx_kwargs: dict[str, Any] = {}
         if storage:
             ctx_kwargs["storage_state"] = str(storage)
         self._context = await self._browser.new_context(**ctx_kwargs)
-        pat = github_pat()
-        if pat and not storage:
-            await self._context.add_cookies([
-                {
-                    "name": "user_session", "value": pat,
-                    "domain": ".github.com", "path": "/",
-                    "httpOnly": True, "secure": True, "sameSite": "Lax",
-                }
-            ])
         self._page = await self._context.new_page()
         await self._page.goto(self._start_url)
 

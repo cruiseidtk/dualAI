@@ -43,7 +43,6 @@ def _done_bundle_builder():
             browser=FakeBrowser(initial_page=_page()),
             planner=planner,
             executor=executor,
-            domain_allowlist={"github.com"},
         )
 
     return build
@@ -57,7 +56,6 @@ def _error_bundle_builder():
             browser=FakeBrowser(initial_page=_page()),
             planner=planner,
             executor=executor,
-            domain_allowlist={"github.com"},
         )
 
     return build
@@ -66,7 +64,7 @@ def _error_bundle_builder():
 def test_run_json_returns_done():
     client = TestClient(create_app(builder=_done_bundle_builder()))
     r = client.post(
-        "/run", json={"goal": "x"}, headers={"Accept": "application/json"}
+        "/run", json={"goal": "x", "start_url": "https://example.com"}, headers={"Accept": "application/json"}
     )
     assert r.status_code == 200
     assert r.json()["status"] == "done"
@@ -77,7 +75,7 @@ def test_run_sse_yields_done_event():
     with client.stream(
         "POST",
         "/run",
-        json={"goal": "x"},
+        json={"goal": "x", "start_url": "https://example.com"},
         headers={"Accept": "text/event-stream"},
     ) as r:
         assert r.status_code == 200
@@ -100,7 +98,7 @@ def test_run_sse_error_event_when_runner_crashes():
     with client.stream(
         "POST",
         "/run",
-        json={"goal": "x"},
+        json={"goal": "x", "start_url": "https://example.com"},
         headers={"Accept": "text/event-stream"},
     ) as r:
         events = []

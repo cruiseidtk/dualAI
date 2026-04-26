@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, HttpUrl
 
 
 class Constraints(BaseModel):
@@ -8,5 +8,13 @@ class Constraints(BaseModel):
 
 
 class Task(BaseModel):
+    """A user-given goal plus per-run safety budget.
+
+    ``start_url`` is optional. A pure code/shell task can omit it and
+    the executor's browser stays cold (no Chromium spawn). When the
+    LLM emits a browser action, it must navigate first via ``goto``.
+    """
+
     goal: str = Field(min_length=1, max_length=4_000)
+    start_url: HttpUrl | None = None
     constraints: Constraints = Field(default_factory=Constraints)

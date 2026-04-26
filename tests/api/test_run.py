@@ -70,7 +70,6 @@ def _happy_builder() -> AgentBuilder:
             browser=fb,
             planner=planner,
             executor=executor,
-            domain_allowlist={"github.com"},
         )
 
     return build
@@ -81,7 +80,7 @@ def test_post_run_json_mode_returns_done():
     client = TestClient(app)
     r = client.post(
         "/run",
-        json={"goal": "open issue"},
+        json={"goal": "open issue", "start_url": "https://example.com"},
         headers={"Accept": "application/json"},
     )
     assert r.status_code == 200
@@ -96,7 +95,7 @@ def test_post_run_sse_streams_steps():
     with client.stream(
         "POST",
         "/run",
-        json={"goal": "open issue"},
+        json={"goal": "open issue", "start_url": "https://example.com"},
         headers={"Accept": "text/event-stream"},
     ) as r:
         assert r.status_code == 200
@@ -122,52 +121,36 @@ def test_post_run_missing_goal_returns_422():
     assert r.status_code == 422
 
 
-def test_post_run_domain_denied_returns_aborted():
-    def build(task: Task) -> AgentBundle:
-        fb = github_new_issue_scenario()
-        planner = Planner(
-            llm=FakeLLMClient(
-                [
-                    Scripted(
-                        PlannerDecision,
-                        {
-                            "thought": "evil",
-                            "next_goal": "goto evil",
-                            "done": False,
-                        },
-                    ),
-                ]
-            )
-        )
-        executor = Executor(
-            llm=FakeLLMClient(
-                [
-                    Scripted(
-                        Executor.SCHEMA,
-                        {
-                            "action_payload": {
-                                "action": "goto",
-                                "url": "https://evil.com",
-                            }
-                        },
-                    ),
-                ]
-            )
-        )
-        return AgentBundle(
-            browser=fb,
-            planner=planner,
-            executor=executor,
-            domain_allowlist={"github.com"},
-        )
+def test_post_run_empty_goal_returns_422():
+    """goal has min_length=1; empty string must be rejected with field path."""
+    app = create_app(builder=_happy_builder())
+    client = TestClient(app)
+    r = client.post("/run", json={"goal": "", "start_url": "https://example.com"})
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert any("goal" in str(err.get("loc", [])) for err in detail), detail
 
-    app = create_app(builder=build)
+
+def test_post_run_without_start_url_is_accepted():
+    """start_url is now optional — pure code/shell tasks may omit it."""
+    app = create_app(builder=_happy_builder())
+    client = TestClient(app)
+    r = client.post("/run", json={"goal": "read README and summarise"})
+    assert r.status_code == 200, r.text
+
+
+def test_post_run_invalid_max_steps_returns_422():
+    """constraints.max_steps must be > 0 per Pydantic Field(gt=0)."""
+    app = create_app(builder=_happy_builder())
     client = TestClient(app)
     r = client.post(
         "/run",
-        json={"goal": "x"},
-        headers={"Accept": "application/json"},
+        json={
+            "goal": "open issue",
+            "start_url": "https://example.com",
+            "constraints": {"max_steps": 0},
+        },
     )
-    assert r.status_code == 200
-    assert r.json()["status"] == "aborted"
-    assert r.json()["reason"] == "domain_denied"
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert any("max_steps" in str(err.get("loc", [])) for err in detail), detail

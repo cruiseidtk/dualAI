@@ -1,10 +1,10 @@
-"""Branch coverage for loop.py: timeout, executor cost cap, malformed URL
- in domain check, action-window eviction, and error-counter reset on success."""
+"""Branch coverage for loop.py: timeout, executor cost cap,
+ action-window eviction, and error-counter reset on success."""
 from __future__ import annotations
 
 import pytest
 from dualai.agents.executor import Executor
-from dualai.agents.loop import _domain_allowed, _domain_of, run_loop
+from dualai.agents.loop import run_loop
 from dualai.agents.planner import Planner
 from dualai.browser.fake_browser import FakeBrowser, FakePage
 from dualai.llm.fake_client import FakeLLMClient, Scripted
@@ -16,20 +16,10 @@ from dualai.schemas.task import Constraints, Task
 
 def _page_with_button() -> FakePage:
     return FakePage(
-        url="https://github.com/o/r",
+        url="https://example.com/o/r",
         title="R",
         interactables=[Interactable(index=0, role="button", name="Submit")],
     )
-
-
-def test_domain_of_handles_malformed_url_without_crashing():
-    assert _domain_of("not a url") == ""
-    assert _domain_of("https://github.com/x") == "github.com"
-
-
-def test_domain_allowed_matches_subdomains():
-    assert _domain_allowed("https://api.github.com/x", {"github.com"})
-    assert not _domain_allowed("https://evil.com", {"github.com"})
 
 
 @pytest.mark.asyncio
@@ -49,6 +39,7 @@ async def test_loop_aborts_on_timeout(monkeypatch):
     fb = FakeBrowser(initial_page=_page_with_button())
     result = await run_loop(
         task=Task(
+            start_url="https://example.com",
             goal="x",
             constraints=Constraints(
                 max_steps=5, max_cost_usd=1.0, timeout_sec=1
@@ -57,7 +48,6 @@ async def test_loop_aborts_on_timeout(monkeypatch):
         browser=fb,
         planner=Planner(llm=FakeLLMClient([])),
         executor=Executor(llm=FakeLLMClient([])),
-        domain_allowlist={"github.com"},
     )
     assert result.status == "aborted"
     assert result.reason == "timeout"
@@ -95,11 +85,10 @@ async def test_loop_executor_cost_cap_aborts():
         },
     )
     result = await run_loop(
-        task=Task(goal="x"),
+        task=Task(goal="x", start_url="https://example.com"),
         browser=fb,
         planner=Planner(llm=planner_llm),
         executor=Executor(llm=executor_llm),
-        domain_allowlist={"github.com"},
         cost_tracker=tracker,
     )
     assert result.status == "aborted"
@@ -160,6 +149,7 @@ async def test_loop_error_counter_resets_after_success():
     )
     result = await run_loop(
         task=Task(
+            start_url="https://example.com",
             goal="x",
             constraints=Constraints(
                 max_steps=10, max_cost_usd=10, timeout_sec=60
@@ -168,7 +158,6 @@ async def test_loop_error_counter_resets_after_success():
         browser=fb,
         planner=Planner(llm=planner_llm),
         executor=Executor(llm=executor_llm),
-        domain_allowlist={"github.com"},
         consecutive_errors_cap=3,
         same_action_repeat=5,
     )
@@ -222,11 +211,10 @@ async def test_loop_action_window_evicts_old_signatures():
         ]
     )
     result = await run_loop(
-        task=Task(goal="x"),
+        task=Task(goal="x", start_url="https://example.com"),
         browser=fb,
         planner=Planner(llm=planner_llm),
         executor=Executor(llm=executor_llm),
-        domain_allowlist={"github.com"},
         same_action_repeat=3,
     )
     assert result.status == "done"

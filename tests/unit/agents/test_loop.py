@@ -53,11 +53,10 @@ async def test_loop_reaches_done():
         ]
     )
     result = await run_loop(
-        task=Task(goal="open issue"),
+        task=Task(goal="open issue", start_url="https://example.com"),
         browser=fb,
         planner=Planner(llm=planner_llm),
         executor=Executor(llm=executor_llm),
-        domain_allowlist={"github.com"},
     )
     assert result.status == "done"
     assert result.result.issue_url.endswith("/issues/1")
@@ -94,55 +93,22 @@ async def test_loop_aborts_on_max_steps():
     result = await run_loop(
         task=Task(
             goal="x",
+            start_url="https://example.com",
             constraints=Constraints(max_steps=2, max_cost_usd=10, timeout_sec=60),
         ),
         browser=fb,
         planner=Planner(llm=planner_llm),
         executor=Executor(llm=executor_llm),
-        domain_allowlist={"github.com"},
     )
     assert result.status == "aborted"
     assert result.reason == "max_steps"
 
 
 @pytest.mark.asyncio
-async def test_loop_aborts_on_domain_denied():
-    fb = FakeBrowser(initial_page=_page())
-    planner_llm = FakeLLMClient(
-        [
-            Scripted(
-                schema=PlannerDecision,
-                payload={
-                    "thought": "go evil",
-                    "next_goal": "goto evil",
-                    "done": False,
-                },
-            ),
-        ]
-    )
-    executor_llm = FakeLLMClient(
-        [
-            Scripted(
-                schema=Executor.SCHEMA,
-                payload={
-                    "action_payload": {"action": "goto", "url": "https://evil.com"}
-                },
-            ),
-        ]
-    )
-    result = await run_loop(
-        task=Task(goal="x"),
-        browser=fb,
-        planner=Planner(llm=planner_llm),
-        executor=Executor(llm=executor_llm),
-        domain_allowlist={"github.com"},
-    )
-    assert result.status == "aborted"
-    assert result.reason == "domain_denied"
-
-
-@pytest.mark.asyncio
-async def test_loop_aborts_on_same_action_repeat():
+async def test_loop_aborts_on_same_failed_action_repeat():
+    """Action-loop abort fires when the SAME action fails N times in a row.
+    Repeated *successful* identical actions are allowed — see the
+    re-checking-bash idiom."""
     fb = FakeBrowser(initial_page=_page())
     planner_llm = FakeLLMClient(
         [
@@ -153,22 +119,71 @@ async def test_loop_aborts_on_same_action_repeat():
             for _ in range(5)
         ]
     )
+    # index=999 is out of range → click fails every time
+    executor_llm = FakeLLMClient(
+        [
+            Scripted(
+                schema=Executor.SCHEMA,
+                payload={"action_payload": {"action": "click", "index": 999}},
+            )
+            for _ in range(5)
+        ]
+    )
+    result = await run_loop(
+        task=Task(goal="x", start_url="https://example.com"),
+        browser=fb,
+        planner=Planner(llm=planner_llm),
+        executor=Executor(llm=executor_llm),
+        same_action_repeat=3,
+        consecutive_errors_cap=99,  # disable error_loop to isolate action_loop
+    )
+    assert result.status == "aborted"
+    assert result.reason == "action_loop"
+
+
+@pytest.mark.asyncio
+async def test_loop_does_not_abort_on_repeated_successful_actions():
+    """Three identical *successful* actions must NOT trip action_loop."""
+    fb = FakeBrowser(initial_page=_page())
+    planner_llm = FakeLLMClient(
+        [
+            Scripted(
+                schema=PlannerDecision,
+                payload={
+                    "thought": "step",
+                    "next_goal": "click",
+                    "done": False,
+                },
+            )
+            for _ in range(3)
+        ]
+        + [
+            Scripted(
+                schema=PlannerDecision,
+                payload={
+                    "thought": "done",
+                    "done": True,
+                    "result": {
+                        "issue_url": "https://github.com/o/r/issues/1"
+                    },
+                },
+            )
+        ]
+    )
     executor_llm = FakeLLMClient(
         [
             Scripted(
                 schema=Executor.SCHEMA,
                 payload={"action_payload": {"action": "click", "index": 0}},
             )
-            for _ in range(5)
+            for _ in range(3)
         ]
     )
     result = await run_loop(
-        task=Task(goal="x"),
+        task=Task(goal="x", start_url="https://example.com"),
         browser=fb,
         planner=Planner(llm=planner_llm),
         executor=Executor(llm=executor_llm),
-        domain_allowlist={"github.com"},
         same_action_repeat=3,
     )
-    assert result.status == "aborted"
-    assert result.reason == "action_loop"
+    assert result.status == "done"

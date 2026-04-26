@@ -10,8 +10,11 @@ _PATTERNS: list[tuple[str, WtermErrorType, bool]] = [
     ("not visible", WtermErrorType.element_not_interactable, True),
     ("not interactable", WtermErrorType.element_not_interactable, True),
     ("disabled", WtermErrorType.element_not_interactable, True),
-    ("sign in to github", WtermErrorType.auth_required, False),
+    ("sign in", WtermErrorType.auth_required, False),
+    ("log in", WtermErrorType.auth_required, False),
+    ("unauthorized", WtermErrorType.auth_required, False),
     ("401", WtermErrorType.auth_required, False),
+    ("403", WtermErrorType.auth_required, False),
     ("rate limit", WtermErrorType.rate_limited, True),
     ("429", WtermErrorType.rate_limited, True),
 ]

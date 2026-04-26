@@ -1,7 +1,9 @@
 # dualAI
 
-MVP AI agent that opens a GitHub Issue purely via UI automation,
-driven by a two-model ReAct loop (Planner + Executor) over Playwright.
+A two-process AI agent driven by a **Planner + Executor** ReAct loop.
+The Executor wields a multi-tool palette — browser, shell, filesystem —
+so the same loop can drive code tasks, GitHub UI automation, or both
+mixed together.
 
 ## Quick start
 
@@ -9,20 +11,133 @@ driven by a two-model ReAct loop (Planner + Executor) over Playwright.
 # 1. Install
 uv venv && source .venv/bin/activate
 uv pip install -e ".[dev]"
-python -m playwright install chromium
+python -m playwright install chromium      # only needed if you'll use the browser
 
 # 2. Configure
 cp .env.example .env
-# Fill in ANTHROPIC_API_KEY and GITHUB_PAT
+# Fill in ANTHROPIC_API_KEY (or rely on a local CLI: claude / codex / gemini)
+```
 
-# 3. Run a task (CLI)
-python -m dualai "open an issue on octocat/hello-world titled 'hello' with body 'world'"
+### One-terminal (recommended for solo use)
 
-# 4. Run the HTTP server
+```bash
+# Pure code/shell task
+dualai run "summarise README and write SUMMARY.md" --no-url
+
+# GitHub UI task (URL auto-derived from cwd's git remote)
+dualai run "open an issue titled 'login bug' on the current repo"
+
+# No goal arg → interactive prompt
+dualai run --no-url
+
+# Mix backends freely
+dualai run "..." --planner claude --executor api
+```
+
+Ctrl+C kills everything cleanly. The browser is lazy — never spawns
+Chromium unless the LLM emits a `goto` / `click` / `type`.
+
+### Two-terminal split (cross-machine, side-by-side observation)
+
+```bash
+# Terminal 2 — executor (waits for planner; browser stays cold until needed)
+dualai executor                       # workdir defaults to cwd
+dualai executor --workdir /path/to/project
+
+# Terminal 1 — planner (you type the goal here)
+dualai planner                        # GitHub URL auto-derived from cwd's git remote
+dualai planner --no-url               # pure code/shell task, no browser intent
+dualai planner "open an issue titled 'login bug' on the current repo"
+
+# Terminal 3 — optional live watcher
+dualai watch
+```
+
+On startup each side detects which LLM backends are usable — env API
+keys (`ANTHROPIC_API_KEY`, also reports `OPENAI_API_KEY`,
+`GEMINI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`,
+`GROQ_API_KEY`) and CLI binaries on PATH (`claude`, `codex`, `gemini`)
+— and shows a numbered menu to choose. Skip the menu by passing
+`--planner <backend>` / `--executor <backend>` or by exporting
+`DUALAI_PLANNER_CLI` / `DUALAI_EXECUTOR_CLI`. Planner and executor pick
+independently — you can mix freely (e.g. planner via local CLI,
+executor via API).
+
+### HTTP server
+
+```bash
 uvicorn "dualai.app_factory:production_app" --factory --port 8000
 curl -N -H "Accept: text/event-stream" \
      -H "Content-Type: application/json" \
-     -d '{"goal":"open an issue..."}' http://localhost:8000/run
+     -d '{"goal":"summarise README.md"}' http://localhost:8000/run
+```
+
+`start_url` in the `/run` payload is **optional**. Omitting it keeps
+the browser cold; include it to seed a browser task.
+
+## Tool palette
+
+The Executor LLM emits exactly one of these primitive actions per step.
+All shell + filesystem tools are jailed to the executor's `--workdir`.
+
+| Category | Action | Notes |
+|---|---|---|
+| Browser | `goto`, `click`, `type`, `wait`, `scroll`, `extract` | Chromium starts lazily on first use. |
+| Shell | `bash` | `bash -c <command>`, 30 s default timeout (max 600 s), stdout+stderr merged and capped at 8 KB. |
+| Filesystem | `read_file`, `write_file`, `edit_file`, `list_dir` | UTF-8 only. `edit_file` requires unique `old_string` (or `replace_all=true`). |
+| Misc | `noop` | Re-observe without acting. |
+
+## Safety model
+
+dualAI used to be browser-only; opening up shell + filesystem changes
+the threat model. Read this before running.
+
+- **No sandbox.** `bash` runs as your user, with your env (a small
+  hygiene allowlist of `PATH`/`HOME`/etc — anything outside that list
+  is dropped from the subprocess env).
+- **Cwd jail** for filesystem actions and the *initial* cwd of bash.
+  Paths resolving outside the executor's workdir are rejected. Once
+  inside the shell, `cd /etc` and similar is allowed — same as running
+  bash interactively in that workdir.
+- **No confirmation prompts.** The user is expected to launch the
+  executor in a clean checkout (or VM/container). `git status`
+  before/after gives a visual diff of damage.
+- **Network is allowed in `bash`** (`curl`, `git push`, …) — same
+  trust model as Claude Code.
+- **Cost cap and step cap** still abort runaway runs. Action-loop
+  abort fires only on repeated *failures* of the same action, so
+  legitimate idioms like polling with `bash("ls")` are not falsely
+  flagged.
+
+If you need stricter isolation, run the executor inside a container
+or unprivileged user account. The codebase intentionally trades
+hardening for ergonomic parity with Claude Code.
+
+## Architecture
+
+Five-layer stack:
+
+1. **FastAPI HTTP** — `POST /run` with JSON or SSE response (single-process).
+2. **Planner** (Haiku 4.5 by default) — owns timeout, max_steps, cost
+   cap, error/action-loop detectors. Emits `next_goal` only.
+3. **Executor** (Sonnet 4.6 by default) — emits one primitive action.
+4. **ToolHost router** — dispatches each action to the matching tool:
+   `BrowserTool` (lazy `PlaywrightDriver`), `ShellTool`,
+   `FilesystemTool`. Each tool reports an `ActionResult`.
+5. **wterm** — structured browser observations from ARIA snapshots.
+
+The CLI splits Planner and Executor into two processes that talk over
+loopback TCP using a Pydantic-validated JSON-line protocol
+(`dualai.schemas.control` + `dualai.observability.control`):
+
+```
+┌──────────────┐  next_goal   ┌────────────────────────────────────┐
+│   planner    │ ───────────▶│ executor                            │
+│ (LLM Haiku)  │              │ ┌──────────┐ ┌───────┐ ┌─────────┐ │
+│              │ ◀─────────── │ │ Browser  │ │ Shell │ │   FS    │ │
+└──────────────┘  step_report │ └──────────┘ └───────┘ └─────────┘ │
+       │                       └────────────────────────────────────┘
+       └────── EventBroadcaster ──────┘  → `dualai watch`
 ```
 
 ## Testing
@@ -33,19 +148,3 @@ curl -N -H "Accept: text/event-stream" \
 | Integration (real Playwright, local fixtures) | `pytest -m integration` |
 | Coverage | `pytest --cov=src/dualai` |
 | Real E2E (needs `E2E_*` env) | `pytest -m e2e` |
-
-## Architecture
-
-See `docs/superpowers/specs/2026-04-23-dualai-agent-architecture-design.md`
-and the implementation plan in `docs/superpowers/plans/`.
-
-Five-layer stack:
-
-1. **FastAPI HTTP** — `POST /run` with JSON or SSE response.
-2. **Planner** (Haiku 4.5) — decides the next high-level step.
-3. **Executor** (Sonnet 4.6) — emits one primitive browser action.
-4. **BrowserDriver** — `PlaywrightDriver` in production, `FakeBrowser` in tests.
-5. **wterm** — structured observations from ARIA accessibility snapshot.
-
-All inter-layer messages are Pydantic-validated JSON. `BrowserDriver` and
-`LLMClient` are Protocols so tests swap real implementations with fakes.

@@ -38,11 +38,10 @@ async def test_submit_button_removed_causes_clean_failure():
     ]
 
     result = await run_loop(
-        task=Task(goal="open issue"),
+        task=Task(goal="open issue", start_url="https://example.com"),
         browser=fb,
         planner=Planner(llm=FakeLLMClient(planner_script)),
         executor=Executor(llm=FakeLLMClient(executor_script)),
-        domain_allowlist={"github.com"},
         consecutive_errors_cap=3,
         same_action_repeat=5,
     )

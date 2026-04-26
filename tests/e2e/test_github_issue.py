@@ -29,14 +29,19 @@ async def test_open_real_github_issue(e2e_env):
         f"titled '{title}' with body 'automated'."
     )
 
+    headless = not os.environ.get("E2E_HEADED")
+    slow_mo = int(os.environ.get("E2E_SLOWMO") or 0)
     driver = PlaywrightDriver(
-        headless=True, start_url=f"https://github.com/{repo}"
+        headless=headless,
+        start_url=f"https://github.com/{repo}",
+        slow_mo=slow_mo,
     )
     planner = Planner(llm=AnthropicLLMClient(model=DEFAULT_MODEL_PLANNER))
     executor = Executor(llm=AnthropicLLMClient(model=DEFAULT_MODEL_EXECUTOR))
 
     result = await run_loop(
         task=Task(
+            start_url="https://example.com",
             goal=goal,
             constraints=Constraints(
                 max_steps=20, max_cost_usd=0.50, timeout_sec=180
@@ -45,7 +50,6 @@ async def test_open_real_github_issue(e2e_env):
         browser=driver,
         planner=planner,
         executor=executor,
-        domain_allowlist={"github.com"},
     )
     assert result.status == "done", f"aborted: {result.reason}"
     issue_url = result.result.issue_url

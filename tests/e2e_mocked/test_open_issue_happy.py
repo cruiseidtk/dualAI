@@ -97,11 +97,10 @@ async def test_mocked_open_issue_happy_path():
     ]
 
     result = await run_loop(
-        task=Task(goal="open a bug issue on octocat/hello-world"),
+        task=Task(goal="open a bug issue on octocat/hello-world", start_url="https://example.com"),
         browser=fb,
         planner=Planner(llm=FakeLLMClient(planner_script)),
         executor=Executor(llm=FakeLLMClient(executor_script)),
-        domain_allowlist={"github.com"},
     )
     assert result.status == "done"
     assert result.result.issue_url.endswith("/issues/42")

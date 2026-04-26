@@ -14,7 +14,6 @@ def _bundle(task: Task) -> AgentBundle:
         browser=fb,
         planner=Planner(llm=FakeLLMClient([])),
         executor=Executor(llm=FakeLLMClient([])),
-        domain_allowlist={"github.com"},
     )
 
 
@@ -27,7 +26,7 @@ def test_create_app_returns_fastapi_with_run_route():
 
 
 def test_agent_bundle_fields_are_set():
-    b = _bundle(Task(goal="x"))
-    assert b.domain_allowlist == {"github.com"}
+    b = _bundle(Task(goal="x", start_url="https://example.com"))
+    assert isinstance(b.browser, FakeBrowser)
     assert isinstance(b.planner, Planner)
     assert isinstance(b.executor, Executor)

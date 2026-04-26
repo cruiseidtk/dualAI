@@ -4,7 +4,7 @@ from dualai.schemas.task import Task, Constraints
 
 
 def test_task_parses_minimum_fields():
-    t = Task(goal="open an issue")
+    t = Task(goal="open an issue", start_url="https://example.com")
     assert t.goal == "open an issue"
     assert t.constraints.max_steps == 20
     assert t.constraints.max_cost_usd == 0.50
@@ -13,7 +13,7 @@ def test_task_parses_minimum_fields():
 
 def test_task_rejects_empty_goal():
     with pytest.raises(ValidationError):
-        Task(goal="")
+        Task(goal="", start_url="https://example.com")
 
 
 def test_task_rejects_non_positive_max_steps():
@@ -22,5 +22,5 @@ def test_task_rejects_non_positive_max_steps():
 
 
 def test_task_round_trip():
-    t = Task(goal="x")
+    t = Task(goal="x", start_url="https://example.com")
     assert Task.model_validate(t.model_dump(mode="json")) == t

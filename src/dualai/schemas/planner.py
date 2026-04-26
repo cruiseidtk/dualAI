@@ -3,7 +3,27 @@ from dualai.schemas._validators import HttpUrlStr
 
 
 class PlannerResult(BaseModel):
-    issue_url: HttpUrlStr
+    """What the planner reports when it declares ``done=True``.
+
+    All fields are optional and at least one must be set. The shape
+    covers both the original GitHub-issue use case (``issue_url``) and
+    general code/shell tasks where there's no URL but there is a
+    natural-language summary plus possibly a file path that was
+    written/edited.
+    """
+
+    issue_url: HttpUrlStr | None = None
+    summary: str | None = None
+    artifact: str | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one_field(self) -> "PlannerResult":
+        if not (self.issue_url or self.summary or self.artifact):
+            raise ValueError(
+                "PlannerResult must set at least one of "
+                "issue_url / summary / artifact"
+            )
+        return self
 
 
 class PlannerDecision(BaseModel):

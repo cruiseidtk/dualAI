@@ -37,3 +37,35 @@ def test_observation_allows_about_blank():
     # about:blank appears naturally between navigations.
     obs = Observation(step=0, url="about:blank")
     assert obs.url == "about:blank"
+
+
+def test_make_tool_output_respects_max_length():
+    """The trim marker must NOT push text past TOOL_OUTPUT_MAX_CHARS —
+    Pydantic enforces that as a hard cap on the field."""
+    from dualai.schemas.action import ActionResult
+    from dualai.schemas.observation import (
+        TOOL_OUTPUT_MAX_CHARS,
+        make_tool_output,
+    )
+
+    # Exactly at the boundary
+    result = ActionResult(
+        ok=True,
+        action="bash",
+        text="A" * (TOOL_OUTPUT_MAX_CHARS + 100),
+    )
+    out = make_tool_output(result)
+    assert len(out.text) <= TOOL_OUTPUT_MAX_CHARS
+    assert out.truncated is True
+    assert out.text.endswith("trimmed for planner…]")
+
+
+def test_make_tool_output_short_text_unchanged():
+    from dualai.schemas.action import ActionResult
+    from dualai.schemas.observation import make_tool_output
+
+    out = make_tool_output(
+        ActionResult(ok=True, action="bash", text="hello world")
+    )
+    assert out.text == "hello world"
+    assert out.truncated is False

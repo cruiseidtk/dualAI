@@ -13,4 +13,6 @@ dist/
 .env
 storage_state.json
 traces/
+var/
 .DS_Store
+.claude/

@@ -24,7 +24,6 @@ def build_router(builder: AgentBuilder) -> APIRouter:
             browser=bundle.browser,
             planner=bundle.planner,
             executor=bundle.executor,
-            domain_allowlist=bundle.domain_allowlist,
         )
         return result.model_dump(mode="json")
 
@@ -38,7 +37,6 @@ def build_router(builder: AgentBuilder) -> APIRouter:
                     browser=bundle.browser,
                     planner=bundle.planner,
                     executor=bundle.executor,
-                    domain_allowlist=bundle.domain_allowlist,
                 )
                 await queue.put(
                     {"event": "step", "data": {"steps": result.steps}}

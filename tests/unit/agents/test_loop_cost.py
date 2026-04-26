@@ -48,11 +48,10 @@ async def test_loop_aborts_on_cost_cap():
         },
     )
     result = await run_loop(
-        task=Task(goal="x"),
+        task=Task(goal="x", start_url="https://example.com"),
         browser=fb,
         planner=Planner(llm=planner_llm),
         executor=Executor(llm=executor_llm),
-        domain_allowlist={"github.com"},
         cost_tracker=tracker,
     )
     assert result.status == "aborted"
