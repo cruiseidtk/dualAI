@@ -1,9 +1,10 @@
 import pytest
+
 from dualai.llm.cli_parsers import estimate_tokens, extract_json_block
 
 
 def test_estimate_tokens_rough_ratio():
-    assert estimate_tokens("") == 1      # floor at 1
+    assert estimate_tokens("") == 1  # floor at 1
     assert estimate_tokens("abcd") == 1
     assert estimate_tokens("a" * 400) == 100
 
@@ -23,12 +24,12 @@ def test_extract_json_block_with_prose_suffix():
 
 
 def test_extract_json_block_markdown_fence_with_lang():
-    text = "```json\n{\"x\": 1}\n```"
+    text = '```json\n{"x": 1}\n```'
     assert extract_json_block(text) == '{"x": 1}'
 
 
 def test_extract_json_block_markdown_fence_without_lang():
-    text = "```\n{\"x\": 1}\n```"
+    text = '```\n{"x": 1}\n```'
     assert extract_json_block(text) == '{"x": 1}'
 
 

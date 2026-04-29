@@ -1,10 +1,11 @@
 import pytest
+from pydantic import BaseModel
+
 from dualai.llm.anthropic_client import (
     DEFAULT_MODEL_EXECUTOR,
     DEFAULT_MODEL_PLANNER,
     AnthropicLLMClient,
 )
-from pydantic import BaseModel
 
 
 class _Out(BaseModel):
@@ -59,13 +60,9 @@ class _FakeAsyncAnthropic:
 
 @pytest.mark.asyncio
 async def test_complete_json_parses_tool_use_block(monkeypatch):
-    monkeypatch.setattr(
-        "dualai.llm.anthropic_client.AsyncAnthropic", _FakeAsyncAnthropic
-    )
+    monkeypatch.setattr("dualai.llm.anthropic_client.AsyncAnthropic", _FakeAsyncAnthropic)
     c = AnthropicLLMClient(model="fake-model", api_key="k")
-    result, usage = await c.complete_json(
-        system="s", user="u", schema=_Out, max_tokens=100
-    )
+    result, usage = await c.complete_json(system="s", user="u", schema=_Out, max_tokens=100)
     assert result.x == 7
     assert usage.model == "fake-model"
     assert usage.input_tokens == 100

@@ -1,15 +1,16 @@
-from dualai.browser.indexer import build_index, ARIA_INTERACTABLE_ROLES
+from dualai.browser.indexer import ARIA_INTERACTABLE_ROLES, build_index
 
 
 def test_extracts_interactable_roles_in_order():
     tree = {
-        "role": "WebArea", "name": "page",
+        "role": "WebArea",
+        "name": "page",
         "children": [
-            {"role": "link",    "name": "Home"},
+            {"role": "link", "name": "Home"},
             {"role": "textbox", "name": "Title", "value": ""},
-            {"role": "button",  "name": "Submit"},
-            {"role": "text",    "name": "junk"},
-            {"role": "checkbox","name": "Public"},
+            {"role": "button", "name": "Submit"},
+            {"role": "text", "name": "junk"},
+            {"role": "checkbox", "name": "Public"},
         ],
     }
     interactables, raw_nodes = build_index(tree)
@@ -21,11 +22,16 @@ def test_extracts_interactable_roles_in_order():
 
 def test_recurses_into_children():
     tree = {
-        "role": "WebArea", "name": "",
+        "role": "WebArea",
+        "name": "",
         "children": [
-            {"role": "group", "name": "form", "children": [
-                {"role": "button", "name": "Inner"},
-            ]},
+            {
+                "role": "group",
+                "name": "form",
+                "children": [
+                    {"role": "button", "name": "Inner"},
+                ],
+            },
         ],
     }
     interactables, _ = build_index(tree)

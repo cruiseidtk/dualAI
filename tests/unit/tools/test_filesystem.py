@@ -84,9 +84,7 @@ async def test_write_creates_parents(tmp_path):
 async def test_edit_unique_match(tmp_path):
     (tmp_path / "f.py").write_text("x = 1\ny = 2\n")
     tool = FilesystemTool(workdir=tmp_path)
-    r = await tool.execute(
-        EditFile(path="f.py", old_string="x = 1", new_string="x = 99")
-    )
+    r = await tool.execute(EditFile(path="f.py", old_string="x = 1", new_string="x = 99"))
     assert r.ok is True
     assert (tmp_path / "f.py").read_text() == "x = 99\ny = 2\n"
 
@@ -96,9 +94,7 @@ async def test_edit_unique_match(tmp_path):
 async def test_edit_rejects_non_unique_without_replace_all(tmp_path):
     (tmp_path / "f.py").write_text("a\na\n")
     tool = FilesystemTool(workdir=tmp_path)
-    r = await tool.execute(
-        EditFile(path="f.py", old_string="a", new_string="b")
-    )
+    r = await tool.execute(EditFile(path="f.py", old_string="a", new_string="b"))
     assert r.ok is False
     assert "not unique" in r.error
 
@@ -108,11 +104,7 @@ async def test_edit_rejects_non_unique_without_replace_all(tmp_path):
 async def test_edit_replace_all(tmp_path):
     (tmp_path / "f.py").write_text("a\na\n")
     tool = FilesystemTool(workdir=tmp_path)
-    r = await tool.execute(
-        EditFile(
-            path="f.py", old_string="a", new_string="b", replace_all=True
-        )
-    )
+    r = await tool.execute(EditFile(path="f.py", old_string="a", new_string="b", replace_all=True))
     assert r.ok is True
     assert (tmp_path / "f.py").read_text() == "b\nb\n"
 
@@ -122,9 +114,7 @@ async def test_edit_replace_all(tmp_path):
 async def test_edit_old_string_not_found(tmp_path):
     (tmp_path / "f.py").write_text("hello")
     tool = FilesystemTool(workdir=tmp_path)
-    r = await tool.execute(
-        EditFile(path="f.py", old_string="xyz", new_string="q")
-    )
+    r = await tool.execute(EditFile(path="f.py", old_string="xyz", new_string="q"))
     assert r.ok is False
     assert "not found" in r.error
 

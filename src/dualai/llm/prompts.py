@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dualai.schemas.observation import Observation
 
-
 _TOOL_PALETTE = """
 Available tools (each `next_goal` should map to ONE primitive action):
 
@@ -65,14 +64,14 @@ def _format_tool_outputs(observation: Observation) -> str:
 
 
 def planner_user(*, goal: str, observation: Observation) -> str:
-    interactables_lines = "\n".join(
-        f"  index={i.index} role={i.role} name={i.name!r} value={i.value!r}"
-        for i in observation.interactables
-    ) or "  (none)"
-    errors_lines = (
-        "\n".join(f"  {e.type}: {e.message}" for e in observation.errors)
+    interactables_lines = (
+        "\n".join(
+            f"  index={i.index} role={i.role} name={i.name!r} value={i.value!r}"
+            for i in observation.interactables
+        )
         or "  (none)"
     )
+    errors_lines = "\n".join(f"  {e.type}: {e.message}" for e in observation.errors) or "  (none)"
     last = observation.last_action_result
     last_line = (
         f"  ok={last.ok} action={last.action} error={last.error} "
@@ -113,10 +112,13 @@ def executor_system() -> str:
 
 
 def executor_user(*, next_goal: str, observation: Observation) -> str:
-    interactables_lines = "\n".join(
-        f"  index={i.index} role={i.role} name={i.name!r} value={i.value!r}"
-        for i in observation.interactables
-    ) or "  (none)"
+    interactables_lines = (
+        "\n".join(
+            f"  index={i.index} role={i.role} name={i.name!r} value={i.value!r}"
+            for i in observation.interactables
+        )
+        or "  (none)"
+    )
     return (
         f"PLANNER NEXT_GOAL: {next_goal}\n\n"
         f"CURRENT URL: {observation.url or '(no page)'}\n"

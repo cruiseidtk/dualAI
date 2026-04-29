@@ -1,5 +1,6 @@
 import pytest
 from pydantic import BaseModel
+
 from dualai.llm.fake_client import FakeLLMClient, Scripted
 
 

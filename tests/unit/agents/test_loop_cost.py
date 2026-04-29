@@ -1,4 +1,5 @@
 import pytest
+
 from dualai.agents.executor import Executor
 from dualai.agents.loop import run_loop
 from dualai.agents.planner import Planner
@@ -41,11 +42,7 @@ async def test_loop_aborts_on_cost_cap():
     )
     tracker = CostTracker(
         cap_usd=0.001,
-        pricing={
-            "expensive": ModelPricing(
-                input_per_mtok=1_000_000, output_per_mtok=1_000_000
-            )
-        },
+        pricing={"expensive": ModelPricing(input_per_mtok=1_000_000, output_per_mtok=1_000_000)},
     )
     result = await run_loop(
         task=Task(goal="x", start_url="https://example.com"),

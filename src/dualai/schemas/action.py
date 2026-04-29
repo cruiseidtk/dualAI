@@ -1,7 +1,8 @@
-from typing import Annotated, Literal, Union
-from pydantic import BaseModel, Field
-from dualai.schemas._validators import HttpUrlStr
+from typing import Annotated, Literal
 
+from pydantic import BaseModel, Field
+
+from dualai.schemas._validators import HttpUrlStr
 
 # ── Browser actions ──────────────────────────────────────────────────────
 
@@ -88,20 +89,18 @@ class Noop(BaseModel):
 
 
 Action = Annotated[
-    Union[
-        Goto,
-        Click,
-        TypeText,
-        Wait,
-        Scroll,
-        Extract,
-        Bash,
-        ReadFile,
-        WriteFile,
-        EditFile,
-        ListDir,
-        Noop,
-    ],
+    Goto
+    | Click
+    | TypeText
+    | Wait
+    | Scroll
+    | Extract
+    | Bash
+    | ReadFile
+    | WriteFile
+    | EditFile
+    | ListDir
+    | Noop,
     Field(discriminator="action"),
 ]
 

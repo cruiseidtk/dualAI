@@ -15,9 +15,10 @@ executor → planner:
     ExecutorFault — executor failed to even attempt a step (e.g. LLM
                     backend error). Planner decides whether to abort.
 """
+
 from __future__ import annotations
 
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -52,7 +53,7 @@ class End(BaseModel):
 
 
 PlannerMessage = Annotated[
-    Union[Start, NextGoal, End],
+    Start | NextGoal | End,
     Field(discriminator="type"),
 ]
 
@@ -82,6 +83,6 @@ class ExecutorFault(BaseModel):
 
 
 ExecutorMessage = Annotated[
-    Union[StepReport, ExecutorFault],
+    StepReport | ExecutorFault,
     Field(discriminator="type"),
 ]

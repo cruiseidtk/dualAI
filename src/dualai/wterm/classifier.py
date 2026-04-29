@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 from dualai.schemas.observation import WtermError, WtermErrorType
 
 _PATTERNS: list[tuple[str, WtermErrorType, bool]] = [

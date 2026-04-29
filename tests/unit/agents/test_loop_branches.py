@@ -1,8 +1,10 @@
 """Branch coverage for loop.py: timeout, executor cost cap,
  action-window eviction, and error-counter reset on success."""
+
 from __future__ import annotations
 
 import pytest
+
 from dualai.agents.executor import Executor
 from dualai.agents.loop import run_loop
 from dualai.agents.planner import Planner
@@ -41,9 +43,7 @@ async def test_loop_aborts_on_timeout(monkeypatch):
         task=Task(
             start_url="https://example.com",
             goal="x",
-            constraints=Constraints(
-                max_steps=5, max_cost_usd=1.0, timeout_sec=1
-            ),
+            constraints=Constraints(max_steps=5, max_cost_usd=1.0, timeout_sec=1),
         ),
         browser=fb,
         planner=Planner(llm=FakeLLMClient([])),
@@ -79,9 +79,7 @@ async def test_loop_executor_cost_cap_aborts():
         cap_usd=0.001,
         pricing={
             "cheap": ModelPricing(input_per_mtok=0.0, output_per_mtok=0.0),
-            "expensive": ModelPricing(
-                input_per_mtok=1_000_000, output_per_mtok=1_000_000
-            ),
+            "expensive": ModelPricing(input_per_mtok=1_000_000, output_per_mtok=1_000_000),
         },
     )
     result = await run_loop(
@@ -132,7 +130,7 @@ async def test_loop_error_counter_resets_after_success():
     )
     executor_llm = FakeLLMClient(
         [
-            # 2 bad-index clicks (errors), then good index 0 (success resets), noop, done handled by planner
+            # Error twice, recover on index 0, noop, then planner marks done.
             Scripted(
                 Executor.SCHEMA,
                 {"action_payload": {"action": "click", "index": 99}},
@@ -151,9 +149,7 @@ async def test_loop_error_counter_resets_after_success():
         task=Task(
             start_url="https://example.com",
             goal="x",
-            constraints=Constraints(
-                max_steps=10, max_cost_usd=10, timeout_sec=60
-            ),
+            constraints=Constraints(max_steps=10, max_cost_usd=10, timeout_sec=60),
         ),
         browser=fb,
         planner=Planner(llm=planner_llm),

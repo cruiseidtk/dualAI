@@ -15,6 +15,7 @@ Layout:
 
 Either side may close cleanly; the other surfaces ``ChannelClosed``.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +31,7 @@ _PLANNER_ADAPTER: TypeAdapter[PlannerMessage] = TypeAdapter(PlannerMessage)
 _EXECUTOR_ADAPTER: TypeAdapter[ExecutorMessage] = TypeAdapter(ExecutorMessage)
 
 
-class ChannelClosed(RuntimeError):
+class ChannelClosed(RuntimeError):  # noqa: N818
     """Raised by ``recv`` when the peer hung up cleanly."""
 
 
@@ -90,28 +91,22 @@ class ControlServer:
         self.port: int = 0
 
     async def start(self, *, host: str = "127.0.0.1", port: int = 0) -> int:
-        self._server = await asyncio.start_server(
-            self._on_connect, host=host, port=port
-        )
+        self._server = await asyncio.start_server(self._on_connect, host=host, port=port)
         sock = self._server.sockets[0]
         self.port = sock.getsockname()[1]
         return self.port
 
-    async def _on_connect(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-    ) -> None:
+    async def _on_connect(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         if self._endpoint is not None:
             # Already paired — refuse extra clients.
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()
             return
-        self._endpoint = _Endpoint(
-            reader, writer, recv_adapter=_PLANNER_ADAPTER
-        )
+        self._endpoint = _Endpoint(reader, writer, recv_adapter=_PLANNER_ADAPTER)
         self._connected.set()
 
-    async def wait_for_planner(self, *, timeout: float | None = None) -> None:
+    async def wait_for_planner(self, *, timeout: float | None = None) -> None:  # noqa: ASYNC109
         if timeout is None:
             await self._connected.wait()
         else:
@@ -146,9 +141,7 @@ class ControlClient:
 
     async def connect(self, *, host: str = "127.0.0.1", port: int) -> None:
         reader, writer = await asyncio.open_connection(host, port)
-        self._endpoint = _Endpoint(
-            reader, writer, recv_adapter=_EXECUTOR_ADAPTER
-        )
+        self._endpoint = _Endpoint(reader, writer, recv_adapter=_EXECUTOR_ADAPTER)
 
     async def send(self, msg: Any) -> None:
         if self._endpoint is None:

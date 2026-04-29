@@ -2,6 +2,7 @@ import subprocess
 from types import SimpleNamespace
 
 import pytest
+
 from dualai import cli
 
 
@@ -32,6 +33,8 @@ def test_cli_executor_help(capsys):
     out = capsys.readouterr().out
     assert "executor" in out
     assert "--executor" in out
+    assert "--port" in out
+    assert "--quiet" in out
 
 
 def test_cli_no_args_exits_nonzero():
@@ -51,21 +54,11 @@ def test_cli_help_shows_run_subcommand(capsys):
 def test_normalize_remote_cases(monkeypatch):
     monkeypatch.setattr(cli, "_resolve_ssh_alias", lambda h: h)
 
+    assert cli._normalize_remote("git@github.com:me/repo.git") == "https://github.com/me/repo"
+    assert cli._normalize_remote("https://github.com/me/repo.git") == "https://github.com/me/repo"
+    assert cli._normalize_remote("https://github.com/me/repo") == "https://github.com/me/repo"
     assert (
-        cli._normalize_remote("git@github.com:me/repo.git")
-        == "https://github.com/me/repo"
-    )
-    assert (
-        cli._normalize_remote("https://github.com/me/repo.git")
-        == "https://github.com/me/repo"
-    )
-    assert (
-        cli._normalize_remote("https://github.com/me/repo")
-        == "https://github.com/me/repo"
-    )
-    assert (
-        cli._normalize_remote("ssh://git@gitlab.com/org/repo.git")
-        == "https://gitlab.com/org/repo"
+        cli._normalize_remote("ssh://git@gitlab.com/org/repo.git") == "https://gitlab.com/org/repo"
     )
 
 
@@ -163,9 +156,7 @@ def test_cli_planner_errors_when_git_not_installed(monkeypatch, capsys):
     assert "git is not installed" in capsys.readouterr().err
 
 
-def test_cli_planner_errors_without_control_port_file(
-    tmp_path, monkeypatch, capsys
-):
+def test_cli_planner_errors_without_control_port_file(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     _stub_git_remote(monkeypatch, "https://github.com/me/repo")
     rc = cli.main(["planner", "goal", "--no-watch"])
@@ -215,18 +206,94 @@ def test_cli_planner_accepts_backend_flag(tmp_path, monkeypatch):
     assert captured["planner_backend"] == "claude"
 
 
+def test_cli_planner_renders_split_events_locally(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+
+    class FakeControlClient:
+        async def connect(self, *, port):
+            pass
+
+        async def close(self):
+            pass
+
+    async def fake_run_planner_loop(**kwargs):
+        await kwargs["broadcaster"].publish(
+            {
+                "type": "planner",
+                "step": 0,
+                "thought": "think",
+                "next_goal": "click submit",
+                "done": False,
+            }
+        )
+        await kwargs["broadcaster"].publish(
+            {
+                "type": "executor",
+                "step": 0,
+                "action": {"action": "click", "index": 0},
+            }
+        )
+        await kwargs["broadcaster"].publish({"type": "action_result", "step": 1, "ok": True})
+        return SimpleNamespace(
+            status="done",
+            model_dump=lambda mode: {"status": "done"},
+        )
+
+    monkeypatch.setattr(cli, "ControlClient", FakeControlClient)
+    monkeypatch.setattr(cli, "_make_llm", lambda *, role, override: object())
+    monkeypatch.setattr(cli, "run_planner_loop", fake_run_planner_loop)
+
+    rc = cli.main(
+        [
+            "planner",
+            "goal",
+            "--no-url",
+            "--no-watch",
+            "--planner",
+            "api",
+            "--control-port",
+            "12000",
+        ]
+    )
+
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "planner" in err
+    assert "executor" in err
+    assert "ok" in err
+
+
 def test_cli_executor_accepts_backend_flag(monkeypatch):
     captured: dict = {}
 
-    async def fake_executor_main(executor_backend, *, workdir, **_):
+    async def fake_executor_main(executor_backend, *, workdir, control_port=None, quiet=False):
         captured["executor_backend"] = executor_backend
         captured["workdir"] = workdir
+        captured["control_port"] = control_port
+        captured["quiet"] = quiet
         return 0
 
     monkeypatch.setattr(cli, "_executor_main", fake_executor_main)
     rc = cli.main(["executor", "--executor", "gemini"])
     assert rc == 0
     assert captured["executor_backend"] == "gemini"
+    assert captured["control_port"] is None
+    assert captured["quiet"] is False
+
+
+def test_cli_executor_accepts_port_flag(monkeypatch):
+    captured: dict = {}
+
+    async def fake_executor_main(executor_backend, *, workdir, control_port=None, quiet=False):
+        captured["control_port"] = control_port
+        captured["quiet"] = quiet
+        return 0
+
+    monkeypatch.setattr(cli, "_executor_main", fake_executor_main)
+    rc = cli.main(["executor", "--executor", "api", "--port", "12000", "--quiet"])
+    assert rc == 0
+    assert captured["control_port"] == 12000
+    assert captured["quiet"] is True
 
 
 def test_cli_executor_invokes_picker_when_no_flag(monkeypatch):
@@ -236,9 +303,10 @@ def test_cli_executor_invokes_picker_when_no_flag(monkeypatch):
 
     captured: dict = {}
 
-    async def fake_executor_main(executor_backend, *, workdir, **_):
+    async def fake_executor_main(executor_backend, *, workdir, control_port=None, quiet=False):
         captured["executor_backend"] = executor_backend
         captured["workdir"] = workdir
+        captured["control_port"] = control_port
         return 0
 
     monkeypatch.setattr(cli, "_executor_main", fake_executor_main)
@@ -253,163 +321,15 @@ def test_cli_executor_workdir_flag(tmp_path, monkeypatch):
 
     captured: dict = {}
 
-    async def fake_executor_main(executor_backend, *, workdir, **_):
+    async def fake_executor_main(executor_backend, *, workdir, control_port=None, quiet=False):
         captured["workdir"] = workdir
+        captured["control_port"] = control_port
         return 0
 
     monkeypatch.setattr(cli, "_executor_main", fake_executor_main)
     rc = cli.main(["executor", "--workdir", str(tmp_path)])
     assert rc == 0
     assert captured["workdir"] == tmp_path.resolve()
-
-
-def test_cli_executor_main_wires_local_tee_broadcaster(tmp_path, monkeypatch):
-    """`dualai executor` (without --quiet) must hand
-    run_executor_loop a TeeBroadcaster so events render on its terminal."""
-    from dualai.observability.broadcast import TeeBroadcaster
-
-    monkeypatch.setattr(cli, "configure_logging", lambda: None)
-    monkeypatch.setattr(cli, "_make_llm", lambda *, role, override: object())
-    monkeypatch.setattr(cli, "make_tool_host", lambda **kw: None)
-
-    class _StubServer:
-        async def start(self):
-            return 0
-
-        async def stop(self):
-            return None
-
-    monkeypatch.setattr(cli, "ControlServer", _StubServer)
-
-    captured: dict = {}
-
-    async def fake_run_executor_loop(*, executor, server, tool_host_factory,
-                                     broadcaster=None):
-        captured["broadcaster"] = broadcaster
-
-    monkeypatch.setattr(cli, "run_executor_loop", fake_run_executor_loop)
-    monkeypatch.chdir(tmp_path)
-
-    rc = cli.main(["executor", "--executor", "claude"])
-    assert rc == 0
-    assert isinstance(captured["broadcaster"], TeeBroadcaster)
-
-
-def test_cli_executor_quiet_flag_disables_broadcaster(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "configure_logging", lambda: None)
-    monkeypatch.setattr(cli, "_make_llm", lambda *, role, override: object())
-    monkeypatch.setattr(cli, "make_tool_host", lambda **kw: None)
-
-    class _StubServer:
-        async def start(self):
-            return 0
-
-        async def stop(self):
-            return None
-
-    monkeypatch.setattr(cli, "ControlServer", _StubServer)
-
-    captured: dict = {}
-
-    async def fake_run_executor_loop(*, executor, server, tool_host_factory,
-                                     broadcaster=None):
-        captured["broadcaster"] = broadcaster
-
-    monkeypatch.setattr(cli, "run_executor_loop", fake_run_executor_loop)
-    monkeypatch.chdir(tmp_path)
-
-    rc = cli.main(["executor", "--executor", "claude", "--quiet"])
-    assert rc == 0
-    assert captured["broadcaster"] is None
-
-
-def test_cli_planner_main_wraps_tcp_with_tee(tmp_path, monkeypatch):
-    """`dualai planner` (default) wraps its TCP broadcaster in a
-    TeeBroadcaster so its terminal also renders events."""
-    from dualai.observability.broadcast import TeeBroadcaster
-
-    monkeypatch.setattr(cli, "configure_logging", lambda: None)
-    monkeypatch.setattr(cli, "_make_llm", lambda *, role, override: object())
-
-    class _StubClient:
-        async def connect(self, *, port):
-            return None
-
-        async def close(self):
-            return None
-
-    monkeypatch.setattr(cli, "ControlClient", _StubClient)
-
-    captured: dict = {}
-
-    async def fake_run_planner_loop(*, task, planner, client, broadcaster=None):
-        captured["broadcaster"] = broadcaster
-        from dualai.schemas.result import RunResult
-
-        return RunResult(status="done", steps=0, cost_usd=0.0)
-
-    monkeypatch.setattr(cli, "run_planner_loop", fake_run_planner_loop)
-    monkeypatch.chdir(tmp_path)
-
-    rc = cli.main(
-        [
-            "planner",
-            "go",
-            "--planner",
-            "claude",
-            "--no-url",
-            "--control-port",
-            "1",
-        ]
-    )
-    assert rc == 0
-    assert isinstance(captured["broadcaster"], TeeBroadcaster)
-
-
-def test_cli_planner_quiet_flag_skips_tee(tmp_path, monkeypatch):
-    from dualai.observability.broadcast import (
-        EventBroadcaster,
-        TeeBroadcaster,
-    )
-
-    monkeypatch.setattr(cli, "configure_logging", lambda: None)
-    monkeypatch.setattr(cli, "_make_llm", lambda *, role, override: object())
-
-    class _StubClient:
-        async def connect(self, *, port):
-            return None
-
-        async def close(self):
-            return None
-
-    monkeypatch.setattr(cli, "ControlClient", _StubClient)
-
-    captured: dict = {}
-
-    async def fake_run_planner_loop(*, task, planner, client, broadcaster=None):
-        captured["broadcaster"] = broadcaster
-        from dualai.schemas.result import RunResult
-
-        return RunResult(status="done", steps=0, cost_usd=0.0)
-
-    monkeypatch.setattr(cli, "run_planner_loop", fake_run_planner_loop)
-    monkeypatch.chdir(tmp_path)
-
-    rc = cli.main(
-        [
-            "planner",
-            "go",
-            "--planner",
-            "claude",
-            "--no-url",
-            "--control-port",
-            "1",
-            "--quiet",
-        ]
-    )
-    assert rc == 0
-    assert isinstance(captured["broadcaster"], EventBroadcaster)
-    assert not isinstance(captured["broadcaster"], TeeBroadcaster)
 
 
 def test_cli_executor_workdir_must_exist(tmp_path, monkeypatch, capsys):

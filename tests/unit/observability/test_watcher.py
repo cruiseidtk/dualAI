@@ -1,17 +1,15 @@
 from __future__ import annotations
 
 import asyncio
-import json
 
 import pytest
+
 from dualai.observability.broadcast import EventBroadcaster
 from dualai.observability.watcher import ROLE_FILTERS, render, run_watcher
 
 
 def test_render_planner_includes_next_goal_and_thought():
-    out = render(
-        {"type": "planner", "step": 2, "thought": "hmm", "next_goal": "click x"}
-    )
+    out = render({"type": "planner", "step": 2, "thought": "hmm", "next_goal": "click x"})
     assert out is not None
     assert "step 2" in out
     assert "click x" in out
@@ -34,9 +32,7 @@ def test_render_executor_shows_action_fields():
 
 def test_render_action_result_ok_vs_fail():
     ok = render({"type": "action_result", "step": 1, "ok": True})
-    bad = render(
-        {"type": "action_result", "step": 1, "ok": False, "error": "boom"}
-    )
+    bad = render({"type": "action_result", "step": 1, "ok": False, "error": "boom"})
     assert ok and "ok" in ok
     assert bad and "fail" in bad and "boom" in bad
 
@@ -64,26 +60,20 @@ def test_render_executor_recv_start_shows_goal():
 
 
 def test_render_executor_recv_goal_shows_next_goal():
-    out = render(
-        {"type": "executor_recv_goal", "step": 1, "next_goal": "click submit"}
-    )
+    out = render({"type": "executor_recv_goal", "step": 1, "next_goal": "click submit"})
     assert out is not None
     assert "click submit" in out
     assert "step 1" in out
 
 
 def test_render_executor_recv_end_marker():
-    out = render(
-        {"type": "executor_recv_end", "step": 2, "status": "done"}
-    )
+    out = render({"type": "executor_recv_end", "step": 2, "status": "done"})
     assert out is not None
     assert "end" in out.lower()
 
 
 def test_render_executor_fault_shows_error():
-    out = render(
-        {"type": "executor_fault", "step": 3, "error": "backend exploded"}
-    )
+    out = render({"type": "executor_fault", "step": 3, "error": "backend exploded"})
     assert out is not None
     assert "backend exploded" in out
     assert "fault" in out.lower()
@@ -112,25 +102,25 @@ async def test_watcher_filters_by_role(capsys):
 
     # Run watcher in background; publish a mixed batch; close connections.
     task = asyncio.create_task(run_watcher(port=port, role="planner"))
-    await asyncio.sleep(0.05)   # let watcher connect
+    await asyncio.sleep(0.05)  # let watcher connect
 
     await b.publish({"type": "planner", "step": 0, "next_goal": "go"})
     await b.publish({"type": "executor", "step": 0, "action": {"action": "click"}})
     await b.publish({"type": "done", "step": 1, "result": None})
     await asyncio.sleep(0.05)
 
-    await b.stop()              # closes subscriber → watcher exits
+    await b.stop()  # closes subscriber → watcher exits
     rc = await task
     assert rc == 0
 
     out = capsys.readouterr().out
     assert "planner" in out
     assert "done" in out
-    assert "executor" not in out    # filtered
+    assert "executor" not in out  # filtered
 
 
 @pytest.mark.asyncio
 async def test_watcher_errors_on_bad_port(capsys):
-    rc = await run_watcher(port=1, role=None)   # unreachable port
+    rc = await run_watcher(port=1, role=None)  # unreachable port
     assert rc == 1
     assert "cannot connect" in capsys.readouterr().out

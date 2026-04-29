@@ -4,6 +4,7 @@ Mirrors `test_open_issue_happy.py` but drives the same scripted actions
 through the IPC-based `run_planner_loop` + `run_executor_loop` pair to
 exercise the wire protocol end-to-end.
 """
+
 import asyncio
 
 import pytest
@@ -15,7 +16,6 @@ from dualai.llm.fake_client import FakeLLMClient, Scripted
 from dualai.observability.control import ControlClient, ControlServer
 from dualai.schemas.planner import PlannerDecision
 from dualai.schemas.task import Task
-
 from tests.e2e_mocked.scenarios import github_new_issue_scenario
 
 
@@ -50,11 +50,7 @@ def _planner_script() -> list[Scripted]:
             {
                 "thought": "done",
                 "done": True,
-                "result": {
-                    "issue_url": (
-                        "https://github.com/octocat/hello-world/issues/42"
-                    )
-                },
+                "result": {"issue_url": ("https://github.com/octocat/hello-world/issues/42")},
             },
         ),
     ]
@@ -67,9 +63,7 @@ def _executor_script() -> list[Scripted]:
             {
                 "action_payload": {
                     "action": "goto",
-                    "url": (
-                        "https://github.com/octocat/hello-world/issues/new"
-                    ),
+                    "url": ("https://github.com/octocat/hello-world/issues/new"),
                 }
             },
         ),

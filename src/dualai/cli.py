@@ -108,9 +108,17 @@ def _read_port_file(path: Path) -> int | None:
         return None
 
 
-def _resolve_backend(
-    *, role: str, flag: str | None
-) -> str | None:
+def _write_port_file(path: Path, port: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(port))
+
+
+def _unlink_port_file(path: Path) -> None:
+    with contextlib.suppress(FileNotFoundError):
+        path.unlink()
+
+
+def _resolve_backend(*, role: str, flag: str | None) -> str | None:
     """Pick the backend for a role, in order of precedence:
 
     1. Explicit ``--planner`` / ``--executor`` flag.
@@ -172,22 +180,16 @@ async def _run_main(
 
     task = Task(goal=goal, start_url=start_url)
     host = make_tool_host(start_url=start_url, workdir=workdir)
-    planner = Planner(
-        llm=_make_llm(role="planner", override=planner_backend)
-    )
-    executor = Executor(
-        llm=_make_llm(role="executor", override=executor_backend)
-    )
+    planner = Planner(llm=_make_llm(role="planner", override=planner_backend))
+    executor = Executor(llm=_make_llm(role="executor", override=executor_backend))
 
     tcp_broadcaster: EventBroadcaster | None = None
     if publish:
         tcp_broadcaster = EventBroadcaster()
         wport = await tcp_broadcaster.start()
-        WATCH_PORT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        WATCH_PORT_FILE.write_text(str(wport))
+        _write_port_file(WATCH_PORT_FILE, wport)
         print(
-            f"[watch] listening on 127.0.0.1:{wport} — "
-            f"`dualai watch` in another terminal",
+            f"[watch] listening on 127.0.0.1:{wport} — " f"`dualai watch` in another terminal",
             file=sys.stderr,
         )
 
@@ -195,9 +197,7 @@ async def _run_main(
     # stderr so the user sees planner thoughts + tool outputs as the
     # run progresses. --quiet suppresses this.
     broadcaster = (
-        tcp_broadcaster
-        if quiet
-        else TeeBroadcaster(inner=tcp_broadcaster, sink=_print_event)
+        tcp_broadcaster if quiet else TeeBroadcaster(inner=tcp_broadcaster, sink=_print_event)
     )
 
     try:
@@ -208,49 +208,38 @@ async def _run_main(
             executor=executor,
             broadcaster=broadcaster,
         )
-        print(
-            json.dumps(
-                result.model_dump(mode="json"), indent=2, ensure_ascii=False
-            )
-        )
+        print(json.dumps(result.model_dump(mode="json"), indent=2, ensure_ascii=False))
         return 0 if result.status == "done" else 1
     finally:
         if tcp_broadcaster is not None:
             await tcp_broadcaster.stop()
-            with contextlib.suppress(FileNotFoundError):
-                WATCH_PORT_FILE.unlink()
+            _unlink_port_file(WATCH_PORT_FILE)
 
 
 async def _executor_main(
-    executor_backend: str | None, *, workdir: Path, quiet: bool = False
+    executor_backend: str | None,
+    *,
+    workdir: Path,
+    control_port: int | None = None,
+    quiet: bool = False,
 ) -> int:
     configure_logging()
 
     server = ControlServer()
-    port = await server.start()
-    CONTROL_PORT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CONTROL_PORT_FILE.write_text(str(port))
+    port = await server.start(port=control_port or 0)
+    _write_port_file(CONTROL_PORT_FILE, port)
     print(
-        f"[executor] listening on 127.0.0.1:{port} — "
-        f"run `dualai planner` in another terminal",
+        f"[executor] listening on 127.0.0.1:{port} — " f"run `dualai planner` in another terminal",
         file=sys.stderr,
     )
-    print(f"[workdir] {workdir.resolve()}", file=sys.stderr)
+    print(f"[workdir] {workdir}", file=sys.stderr)
 
-    executor = Executor(
-        llm=_make_llm(role="executor", override=executor_backend)
-    )
+    executor = Executor(llm=_make_llm(role="executor", override=executor_backend))
 
     def tool_host_factory(start_url: str | None):
         return make_tool_host(start_url=start_url, workdir=workdir)
 
-    # Local-only sink so the executor terminal shows what it received,
-    # decided, and reported — matching the planner CLI's verbosity.
-    broadcaster = (
-        None
-        if quiet
-        else TeeBroadcaster(inner=None, sink=_print_event)
-    )
+    broadcaster = None if quiet else TeeBroadcaster(sink=_print_event)
 
     try:
         await run_executor_loop(
@@ -262,8 +251,7 @@ async def _executor_main(
         return 0
     finally:
         await server.stop()
-        with contextlib.suppress(FileNotFoundError):
-            CONTROL_PORT_FILE.unlink()
+        _unlink_port_file(CONTROL_PORT_FILE)
 
 
 async def _planner_main(
@@ -284,9 +272,7 @@ async def _planner_main(
         return 2
 
     task = Task(goal=goal, start_url=start_url)
-    planner = Planner(
-        llm=_make_llm(role="planner", override=planner_backend)
-    )
+    planner = Planner(llm=_make_llm(role="planner", override=planner_backend))
 
     client = ControlClient()
     try:
@@ -303,20 +289,13 @@ async def _planner_main(
     if publish:
         tcp_broadcaster = EventBroadcaster()
         wport = await tcp_broadcaster.start()
-        WATCH_PORT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        WATCH_PORT_FILE.write_text(str(wport))
+        _write_port_file(WATCH_PORT_FILE, wport)
         print(
-            f"[watch] listening on 127.0.0.1:{wport} — "
-            f"`dualai watch` in another terminal",
+            f"[watch] listening on 127.0.0.1:{wport} — " f"`dualai watch` in another terminal",
             file=sys.stderr,
         )
-
-    # Local rendering on the planner's own terminal in addition to the
-    # TCP fanout for `dualai watch` — same pattern as `dualai run`.
     broadcaster = (
-        tcp_broadcaster
-        if quiet
-        else TeeBroadcaster(inner=tcp_broadcaster, sink=_print_event)
+        tcp_broadcaster if quiet else TeeBroadcaster(inner=tcp_broadcaster, sink=_print_event)
     )
 
     try:
@@ -326,18 +305,13 @@ async def _planner_main(
             client=client,
             broadcaster=broadcaster,
         )
-        print(
-            json.dumps(
-                result.model_dump(mode="json"), indent=2, ensure_ascii=False
-            )
-        )
+        print(json.dumps(result.model_dump(mode="json"), indent=2, ensure_ascii=False))
         return 0 if result.status == "done" else 1
     finally:
         await client.close()
         if tcp_broadcaster is not None:
             await tcp_broadcaster.stop()
-            with contextlib.suppress(FileNotFoundError):
-                WATCH_PORT_FILE.unlink()
+            _unlink_port_file(WATCH_PORT_FILE)
 
 
 def _resolve_url_arg(*, no_url: bool) -> str | None:
@@ -400,7 +374,10 @@ def _cmd_executor(args: argparse.Namespace) -> int:
         return 2
     return asyncio.run(
         _executor_main(
-            executor_backend=backend, workdir=workdir, quiet=args.quiet
+            executor_backend=backend,
+            workdir=workdir,
+            control_port=args.port,
+            quiet=args.quiet,
         )
     )
 
@@ -518,10 +495,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--workdir",
         type=str,
         default=None,
-        help=(
-            "cwd-jail root for shell + filesystem tools "
-            "(default: current working directory)"
-        ),
+        help=("cwd-jail root for shell + filesystem tools " "(default: current working directory)"),
     )
     run.add_argument(
         "--planner",
@@ -533,9 +507,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--executor",
         choices=backend_choices,
         default=None,
-        help=(
-            "executor LLM backend (overrides DUALAI_EXECUTOR_CLI; default: api)"
-        ),
+        help=("executor LLM backend (overrides DUALAI_EXECUTOR_CLI; default: api)"),
     )
     run.set_defaults(func=_cmd_run)
 
@@ -567,10 +539,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--control-port",
         type=int,
         default=None,
-        help=(
-            f"override executor control port "
-            f"(default: read from {CONTROL_PORT_FILE})"
-        ),
+        help=(f"override executor control port " f"(default: read from {CONTROL_PORT_FILE})"),
     )
     planner.add_argument(
         "--no-url",
@@ -592,27 +561,25 @@ def _build_parser() -> argparse.ArgumentParser:
 
     executor = sub.add_parser(
         "executor",
-        help=(
-            "executor terminal — owns the browser and waits for a planner "
-            "to connect"
-        ),
+        help=("executor terminal — owns the browser and waits for a planner " "to connect"),
     )
     executor.add_argument(
         "--executor",
         choices=backend_choices,
         default=None,
-        help=(
-            "executor LLM backend (overrides DUALAI_EXECUTOR_CLI; default: api)"
-        ),
+        help=("executor LLM backend (overrides DUALAI_EXECUTOR_CLI; default: api)"),
     )
     executor.add_argument(
         "--workdir",
         type=str,
         default=None,
-        help=(
-            "cwd-jail root for shell + filesystem tools "
-            "(default: current working directory)"
-        ),
+        help=("cwd-jail root for shell + filesystem tools " "(default: current working directory)"),
+    )
+    executor.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help=(f"executor control port (default: dynamic, written to {CONTROL_PORT_FILE})"),
     )
     executor.add_argument(
         "--quiet",
@@ -621,9 +588,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     executor.set_defaults(func=_cmd_executor)
 
-    watch = sub.add_parser(
-        "watch", help="attach to a running planner (yet another terminal)"
-    )
+    watch = sub.add_parser("watch", help="attach to a running planner (yet another terminal)")
     watch.add_argument(
         "--role",
         choices=["planner", "executor"],

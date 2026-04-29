@@ -12,6 +12,7 @@ specific filter.
 Timeout: the LLM picks ``timeout_sec`` per call (capped by the schema
 at 600 s). On timeout we send SIGTERM, wait 2 s, then SIGKILL.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -19,8 +20,7 @@ import os
 import signal
 from pathlib import Path
 
-from dualai.schemas.action import Action, Bash
-from dualai.schemas.action import ActionResult as AR
+from dualai.schemas.action import Action, ActionResult, Bash
 
 MAX_OUTPUT_BYTES = 8 * 1024
 GRACE_BEFORE_KILL = 2.0
@@ -32,9 +32,9 @@ class ShellTool:
     def __init__(self, *, workdir: Path) -> None:
         self._workdir = workdir.resolve()
 
-    async def execute(self, action: Action) -> AR:
+    async def execute(self, action: Action) -> ActionResult:
         if not isinstance(action, Bash):
-            return AR(
+            return ActionResult(
                 ok=False,
                 action=action.action,
                 error=f"ShellTool cannot execute {action.action!r}",
@@ -44,7 +44,7 @@ class ShellTool:
     async def close(self) -> None:
         return None
 
-    async def _run_bash(self, action: Bash) -> AR:
+    async def _run_bash(self, action: Bash) -> ActionResult:
         try:
             proc = await asyncio.create_subprocess_exec(
                 "bash",
@@ -56,15 +56,13 @@ class ShellTool:
                 stderr=asyncio.subprocess.STDOUT,
             )
         except (FileNotFoundError, OSError) as e:
-            return AR(ok=False, action="bash", error=f"failed to spawn bash: {e}")
+            return ActionResult(ok=False, action="bash", error=f"failed to spawn bash: {e}")
 
         try:
-            stdout, _ = await asyncio.wait_for(
-                proc.communicate(), timeout=action.timeout_sec
-            )
-        except asyncio.TimeoutError:
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=action.timeout_sec)
+        except TimeoutError:
             await _terminate(proc)
-            return AR(
+            return ActionResult(
                 ok=False,
                 action="bash",
                 error=f"timeout after {action.timeout_sec}s",
@@ -73,7 +71,7 @@ class ShellTool:
             )
 
         text, truncated = _truncate(stdout or b"")
-        return AR(
+        return ActionResult(
             ok=proc.returncode == 0,
             action="bash",
             error=None if proc.returncode == 0 else f"exit {proc.returncode}",
@@ -122,7 +120,7 @@ async def _terminate(proc: asyncio.subprocess.Process) -> None:
     try:
         await asyncio.wait_for(proc.wait(), timeout=GRACE_BEFORE_KILL)
         return
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pass
     try:
         proc.kill()

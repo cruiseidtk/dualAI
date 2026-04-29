@@ -6,6 +6,7 @@ ToolHost router (Browser+Shell+Filesystem) end-to-end through the
 split-process protocol — proving Chromium never starts when the LLM
 doesn't ask for it.
 """
+
 import asyncio
 
 import pytest

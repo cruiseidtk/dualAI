@@ -7,8 +7,7 @@ from dualai.agents.planner import Planner
 from dualai.browser.driver import BrowserDriver
 from dualai.observability.broadcast import EventBroadcaster
 from dualai.observability.cost import CostCapExceeded, CostTracker, ModelPricing
-from dualai.schemas.action import Action, BROWSER_ACTIONS
-from dualai.schemas.action import ActionResult as AR
+from dualai.schemas.action import BROWSER_ACTIONS, Action, ActionResult
 from dualai.schemas.observation import (
     TOOL_OUTPUT_RING_SIZE,
     Observation,
@@ -19,12 +18,8 @@ from dualai.schemas.result import RunResult
 from dualai.schemas.task import Task
 
 DEFAULT_PRICING: dict[str, ModelPricing] = {
-    "claude-haiku-4-5-20251001": ModelPricing(
-        input_per_mtok=1.0, output_per_mtok=5.0
-    ),
-    "claude-sonnet-4-6": ModelPricing(
-        input_per_mtok=3.0, output_per_mtok=15.0
-    ),
+    "claude-haiku-4-5-20251001": ModelPricing(input_per_mtok=1.0, output_per_mtok=5.0),
+    "claude-sonnet-4-6": ModelPricing(input_per_mtok=3.0, output_per_mtok=15.0),
     "fake": ModelPricing(input_per_mtok=0.0, output_per_mtok=0.0),
 }
 
@@ -34,7 +29,7 @@ def _action_signature(a: Action) -> tuple:
     return tuple(sorted((k, str(v)) for k, v in d.items()))
 
 
-def _push_tool_output(ring: list[ToolOutput], action: Action, result: AR) -> None:
+def _push_tool_output(ring: list[ToolOutput], action: Action, result: ActionResult) -> None:
     """Update the planner-visible tool-output ring.
 
     Browser actions don't go through here — their effect is captured by
@@ -52,9 +47,7 @@ def _attach_ring(obs: Observation, ring: list[ToolOutput]) -> Observation:
     return obs.model_copy(update={"tool_outputs": list(ring)})
 
 
-def _is_action_loop(
-    sigs: list[tuple], oks: list[bool], same_action_repeat: int
-) -> bool:
+def _is_action_loop(sigs: list[tuple], oks: list[bool], same_action_repeat: int) -> bool:
     """Action-loop abort fires only when the SAME action has FAILED
     ``same_action_repeat`` times in a row. Repeated *successful* identical
     actions (e.g. ``bash("ls")`` for re-checking) are legitimate."""
@@ -127,9 +120,7 @@ async def _drive(
             cost_usd=tracker.total_usd,
             final_observation=observation,
         )
-        await _publish(
-            broadcaster, {"type": "aborted", "reason": reason, "step": step}
-        )
+        await _publish(broadcaster, {"type": "aborted", "reason": reason, "step": step})
         return result
 
     while True:
@@ -137,9 +128,7 @@ async def _drive(
             return await _aborted("timeout")
 
         try:
-            decision, usage = await planner.decide(
-                goal=task.goal, observation=observation
-            )
+            decision, usage = await planner.decide(goal=task.goal, observation=observation)
             tracker.add(
                 model=usage.model,
                 input_tokens=usage.input_tokens,
@@ -174,9 +163,7 @@ async def _drive(
                 {
                     "type": "done",
                     "step": step,
-                    "result": decision.result.model_dump(mode="json")
-                    if decision.result
-                    else None,
+                    "result": decision.result.model_dump(mode="json") if decision.result else None,
                 },
             )
             return result
@@ -241,7 +228,5 @@ async def _drive(
 
         step += 1
         next_obs = await browser.observe(step=step)
-        next_obs = next_obs.model_copy(
-            update={"last_action_result": last_result}
-        )
+        next_obs = next_obs.model_copy(update={"last_action_result": last_result})
         observation = _attach_ring(next_obs, tool_ring)

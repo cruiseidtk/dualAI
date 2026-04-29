@@ -1,8 +1,8 @@
-from dualai.wterm.classifier import classify_exception
 from dualai.schemas.observation import WtermErrorType
+from dualai.wterm.classifier import classify_exception
 
 
-class _FakeTimeout(Exception):
+class _FakeTimeout(Exception):  # noqa: N818
     pass
 
 

@@ -5,6 +5,7 @@ emits is resolved (following symlinks) and rejected if it escapes the
 workdir. Absolute paths inside the workdir are accepted; relative
 paths are anchored to the workdir, never the process's actual cwd.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -31,7 +32,5 @@ def resolve_in_jail(workdir: Path, raw: str) -> Path:
     # requiring the leaf to exist.
     resolved = candidate.resolve()
     if resolved != workdir and workdir not in resolved.parents:
-        raise JailError(
-            f"path escapes workdir: {raw!r} → {resolved} (workdir={workdir})"
-        )
+        raise JailError(f"path escapes workdir: {raw!r} → {resolved} (workdir={workdir})")
     return resolved

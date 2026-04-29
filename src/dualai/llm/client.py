@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel
+
+ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 @dataclass(frozen=True)
@@ -15,11 +17,11 @@ class LLMUsage:
 
 @runtime_checkable
 class LLMClient(Protocol):
-    async def complete_json[M: BaseModel](
+    async def complete_json(
         self,
         *,
         system: str,
         user: str,
-        schema: type[M],
+        schema: type[ModelT],
         max_tokens: int,
-    ) -> tuple[M, LLMUsage]: ...
+    ) -> tuple[ModelT, LLMUsage]: ...

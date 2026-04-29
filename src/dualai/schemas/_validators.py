@@ -1,6 +1,8 @@
 from __future__ import annotations
-from pydantic import AfterValidator
+
 from typing import Annotated
+
+from pydantic import AfterValidator
 
 _ALLOWED_SCHEMES = ("http://", "https://")
 

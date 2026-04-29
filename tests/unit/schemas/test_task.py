@@ -1,6 +1,7 @@
 import pytest
 from pydantic import ValidationError
-from dualai.schemas.task import Task, Constraints
+
+from dualai.schemas.task import Constraints, Task
 
 
 def test_task_parses_minimum_fields():

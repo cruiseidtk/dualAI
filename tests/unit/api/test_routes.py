@@ -1,5 +1,7 @@
 import json
 
+from fastapi.testclient import TestClient
+
 from dualai.agents.executor import Executor
 from dualai.agents.planner import Planner
 from dualai.api.app import create_app
@@ -9,7 +11,6 @@ from dualai.llm.fake_client import FakeLLMClient, Scripted
 from dualai.schemas.observation import Interactable
 from dualai.schemas.planner import PlannerDecision
 from dualai.schemas.task import Task
-from fastapi.testclient import TestClient
 
 
 def _page() -> FakePage:
@@ -30,9 +31,7 @@ def _done_bundle_builder():
                         {
                             "thought": "done",
                             "done": True,
-                            "result": {
-                                "issue_url": "https://github.com/o/r/issues/1"
-                            },
+                            "result": {"issue_url": "https://github.com/o/r/issues/1"},
                         },
                     )
                 ]
@@ -64,7 +63,9 @@ def _error_bundle_builder():
 def test_run_json_returns_done():
     client = TestClient(create_app(builder=_done_bundle_builder()))
     r = client.post(
-        "/run", json={"goal": "x", "start_url": "https://example.com"}, headers={"Accept": "application/json"}
+        "/run",
+        json={"goal": "x", "start_url": "https://example.com"},
+        headers={"Accept": "application/json"},
     )
     assert r.status_code == 200
     assert r.json()["status"] == "done"
@@ -85,9 +86,7 @@ def test_run_sse_yields_done_event():
             if raw.startswith("event: "):
                 current = raw[len("event: ") :]
             elif raw.startswith("data: ") and current:
-                events.append(
-                    {"event": current, "data": json.loads(raw[len("data: ") :])}
-                )
+                events.append({"event": current, "data": json.loads(raw[len("data: ") :])})
                 current = None
         assert [e["event"] for e in events][-1] == "done"
 
@@ -107,9 +106,7 @@ def test_run_sse_error_event_when_runner_crashes():
             if raw.startswith("event: "):
                 current = raw[len("event: ") :]
             elif raw.startswith("data: ") and current:
-                events.append(
-                    {"event": current, "data": json.loads(raw[len("data: ") :])}
-                )
+                events.append({"event": current, "data": json.loads(raw[len("data: ") :])})
                 current = None
         kinds = [e["event"] for e in events]
         assert "error" in kinds

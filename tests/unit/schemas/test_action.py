@@ -1,5 +1,6 @@
 import pytest
 from pydantic import TypeAdapter, ValidationError
+
 from dualai.schemas.action import (
     Action,
     ActionResult,
@@ -88,15 +89,11 @@ def test_parses_shell_and_fs_actions():
         Bash,
     )
     assert isinstance(
-        ActionAdapter.validate_python(
-            {"action": "read_file", "path": "README.md"}
-        ),
+        ActionAdapter.validate_python({"action": "read_file", "path": "README.md"}),
         ReadFile,
     )
     assert isinstance(
-        ActionAdapter.validate_python(
-            {"action": "write_file", "path": "x.txt", "content": "hi"}
-        ),
+        ActionAdapter.validate_python({"action": "write_file", "path": "x.txt", "content": "hi"}),
         WriteFile,
     )
     assert isinstance(
@@ -123,9 +120,7 @@ def test_bash_requires_non_empty_command():
 
 def test_bash_timeout_caps_at_600s():
     with pytest.raises(ValidationError):
-        ActionAdapter.validate_python(
-            {"action": "bash", "command": "sleep 1", "timeout_sec": 9999}
-        )
+        ActionAdapter.validate_python({"action": "bash", "command": "sleep 1", "timeout_sec": 9999})
 
 
 def test_edit_file_rejects_empty_old_string():
@@ -154,8 +149,6 @@ def test_action_result_carries_text_and_truncation():
 
 
 def test_action_round_trip_bash():
-    a = ActionAdapter.validate_python(
-        {"action": "bash", "command": "echo hi", "timeout_sec": 5}
-    )
+    a = ActionAdapter.validate_python({"action": "bash", "command": "echo hi", "timeout_sec": 5})
     dumped = a.model_dump(mode="json")
     assert ActionAdapter.validate_python(dumped) == a

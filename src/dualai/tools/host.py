@@ -7,12 +7,12 @@ each Action to whichever tool declared support for it via its
 loop can build the next Observation independent of which tools are
 currently active.
 """
+
 from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from dualai.schemas.action import Action
-from dualai.schemas.action import ActionResult as AR
+from dualai.schemas.action import Action, ActionResult
 from dualai.schemas.observation import Observation
 
 
@@ -22,7 +22,7 @@ class ToolHost(Protocol):
 
     handles: frozenset[str]
 
-    async def execute(self, action: Action) -> AR: ...
+    async def execute(self, action: Action) -> ActionResult: ...
     async def close(self) -> None: ...
 
 
@@ -57,17 +57,15 @@ class Router:
                 self._dispatch[name] = t
             if isinstance(t, BrowserHost):
                 if self._browser is not None:
-                    raise ValueError(
-                        "more than one BrowserHost registered with Router"
-                    )
+                    raise ValueError("more than one BrowserHost registered with Router")
                 self._browser = t
 
-    async def execute(self, action: Action) -> AR:
+    async def execute(self, action: Action) -> ActionResult:
         if action.action == "noop":
-            return AR(ok=True, action="noop")
+            return ActionResult(ok=True, action="noop")
         tool = self._dispatch.get(action.action)
         if tool is None:
-            return AR(
+            return ActionResult(
                 ok=False,
                 action=action.action,
                 error=f"no tool registered for action {action.action!r}",
