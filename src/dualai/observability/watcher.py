@@ -1,5 +1,6 @@
 """Watcher client — subscribes to an `EventBroadcaster` via TCP loopback
 and pretty-prints filtered events."""
+
 from __future__ import annotations
 
 import asyncio
@@ -93,9 +94,7 @@ def _fmt_executor_recv_start(e: dict[str, Any]) -> str:
 def _fmt_executor_recv_goal(e: dict[str, Any]) -> str:
     step = e.get("step", "?")
     goal = (e.get("next_goal") or "").strip()
-    return (
-        f"{CYAN}[step {step}]{RESET} {YELLOW}◀  recv next_goal{RESET}  {goal}"
-    )
+    return f"{CYAN}[step {step}]{RESET} {YELLOW}◀  recv next_goal{RESET}  {goal}"
 
 
 def _fmt_executor_recv_end(e: dict[str, Any]) -> str:
@@ -133,9 +132,7 @@ def render(event: dict[str, Any]) -> str | None:
     return None
 
 
-async def run_watcher(
-    *, port: int, role: str | None = None, host: str = "127.0.0.1"
-) -> int:
+async def run_watcher(*, port: int, role: str | None = None, host: str = "127.0.0.1") -> int:
     allowed = ROLE_FILTERS.get(role)
     try:
         reader, writer = await asyncio.open_connection(host, port)
@@ -143,9 +140,7 @@ async def run_watcher(
         print(f"{RED}cannot connect to {host}:{port}: {e}{RESET}")
         return 1
 
-    print(
-        f"{DIM}watching {host}:{port} role={role or 'all'} — ctrl-C to detach{RESET}"
-    )
+    print(f"{DIM}watching {host}:{port} role={role or 'all'} — ctrl-C to detach{RESET}")
     try:
         while True:
             raw = await reader.readline()

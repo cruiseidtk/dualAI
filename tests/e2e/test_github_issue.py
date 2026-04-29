@@ -3,6 +3,7 @@ import time
 
 import httpx
 import pytest
+
 from dualai.agents.executor import Executor
 from dualai.agents.loop import run_loop
 from dualai.agents.planner import Planner
@@ -43,9 +44,7 @@ async def test_open_real_github_issue(e2e_env):
         task=Task(
             start_url="https://example.com",
             goal=goal,
-            constraints=Constraints(
-                max_steps=20, max_cost_usd=0.50, timeout_sec=180
-            ),
+            constraints=Constraints(max_steps=20, max_cost_usd=0.50, timeout_sec=180),
         ),
         browser=driver,
         planner=planner,

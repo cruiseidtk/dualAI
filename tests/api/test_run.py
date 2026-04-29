@@ -1,5 +1,7 @@
 import json
 
+from fastapi.testclient import TestClient
+
 from dualai.agents.executor import Executor
 from dualai.agents.planner import Planner
 from dualai.api.app import create_app
@@ -7,8 +9,6 @@ from dualai.api.dependencies import AgentBuilder, AgentBundle
 from dualai.llm.fake_client import FakeLLMClient, Scripted
 from dualai.schemas.planner import PlannerDecision
 from dualai.schemas.task import Task
-from fastapi.testclient import TestClient
-
 from tests.e2e_mocked.scenarios import github_new_issue_scenario
 
 
@@ -105,9 +105,7 @@ def test_post_run_sse_streams_steps():
             if raw.startswith("event: "):
                 current_event = raw[len("event: ") :]
             elif raw.startswith("data: ") and current_event is not None:
-                events.append(
-                    {"event": current_event, "data": json.loads(raw[len("data: ") :])}
-                )
+                events.append({"event": current_event, "data": json.loads(raw[len("data: ") :])})
                 current_event = None
         kinds = [e["event"] for e in events]
         assert "step" in kinds

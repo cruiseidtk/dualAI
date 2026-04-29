@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from dualai.llm.client import LLMUsage
+from dualai.llm.client import LLMUsage, ModelT
 
 
 @dataclass
@@ -19,19 +19,17 @@ class FakeLLMClient:
         self._script = list(script)
         self._model = model
 
-    async def complete_json[M: BaseModel](
+    async def complete_json(
         self,
         *,
         system: str,
         user: str,
-        schema: type[M],
+        schema: type[ModelT],
         max_tokens: int,
-    ) -> tuple[M, LLMUsage]:
+    ) -> tuple[ModelT, LLMUsage]:
         assert self._script, "FakeLLMClient script exhausted"
         head = self._script.pop(0)
-        assert head.schema is schema, (
-            f"expected {head.schema.__name__}, got {schema.__name__}"
-        )
+        assert head.schema is schema, f"expected {head.schema.__name__}, got {schema.__name__}"
         parsed = schema.model_validate(head.payload)
         usage = LLMUsage(
             model=self._model,

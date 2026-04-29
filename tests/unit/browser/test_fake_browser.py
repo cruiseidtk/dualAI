@@ -1,6 +1,7 @@
 import pytest
-from dualai.browser.fake_browser import FakePage, FakeBrowser
-from dualai.schemas.action import Click, Goto, Extract, Noop
+
+from dualai.browser.fake_browser import FakeBrowser, FakePage
+from dualai.schemas.action import Click, Extract, Goto, Noop
 from dualai.schemas.action import TypeText as Type
 from dualai.schemas.observation import Interactable
 

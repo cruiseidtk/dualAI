@@ -9,6 +9,7 @@ calls a local sink for every event — used by `dualai run` to render
 events inline on the user's own terminal without requiring them to
 launch `dualai watch` separately.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -26,19 +27,15 @@ class EventBroadcaster:
         self.port: int = 0
 
     async def start(self, *, host: str = "127.0.0.1", port: int = 0) -> int:
-        self._server = await asyncio.start_server(
-            self._on_connect, host=host, port=port
-        )
+        self._server = await asyncio.start_server(self._on_connect, host=host, port=port)
         sock = self._server.sockets[0]
         self.port = sock.getsockname()[1]
         return self.port
 
-    async def _on_connect(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-    ) -> None:
+    async def _on_connect(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._subs.add(writer)
         try:
-            await reader.read()        # block until EOF = client disconnect
+            await reader.read()  # block until EOF = client disconnect
         except (ConnectionResetError, asyncio.CancelledError):
             pass
         finally:

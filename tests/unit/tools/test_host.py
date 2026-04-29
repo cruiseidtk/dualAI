@@ -9,18 +9,14 @@ from dualai.tools.shell import ShellTool
 
 
 def _browser_tool() -> BrowserTool:
-    return BrowserTool(
-        driver=FakeBrowser(initial_page=FakePage(url="https://example.com"))
-    )
+    return BrowserTool(driver=FakeBrowser(initial_page=FakePage(url="https://example.com")))
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_router_dispatches_to_correct_tool(tmp_path):
     bt = _browser_tool()
-    router = Router(
-        tools=[bt, ShellTool(workdir=tmp_path), FilesystemTool(workdir=tmp_path)]
-    )
+    router = Router(tools=[bt, ShellTool(workdir=tmp_path), FilesystemTool(workdir=tmp_path)])
 
     (tmp_path / "x.txt").write_text("hi")
     r = await router.execute(ReadFile(path="x.txt"))

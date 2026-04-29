@@ -3,6 +3,7 @@
 Usage:
     python -m tests.contract.regenerate_openapi > docs/openapi.json
 """
+
 from __future__ import annotations
 
 import json

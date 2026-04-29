@@ -24,6 +24,7 @@ Backends that fail the check are still printed in the status section
 with a hint (so the user understands why they're not in the menu),
 but they are **not** offered as choices.
 """
+
 from __future__ import annotations
 
 import os
@@ -50,17 +51,16 @@ _API_KEY_VARS: list[tuple[str, str, bool]] = [
 class Probe:
     """Result of probing one backend for usability."""
 
-    backend: str          # value passed to _make_llm()
-    label: str            # human description for the menu / status
-    kind: str             # "api" or "cli"
-    ok: bool              # ready to use right now
-    hint: str = ""        # one-line reason when ok is False
+    backend: str  # value passed to _make_llm()
+    label: str  # human description for the menu / status
+    kind: str  # "api" or "cli"
+    ok: bool  # ready to use right now
+    hint: str = ""  # one-line reason when ok is False
 
 
 def detect_keys() -> dict[str, bool]:
     """Return env_var → present (truthy)."""
-    return {var: bool(os.environ.get(var, "").strip())
-            for var, _label, _ok in _API_KEY_VARS}
+    return {var: bool(os.environ.get(var, "").strip()) for var, _label, _ok in _API_KEY_VARS}
 
 
 def detect_clis() -> dict[str, str | None]:

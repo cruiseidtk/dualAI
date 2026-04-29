@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 from pathlib import Path
 
 STORAGE_STATE_PATH = Path("storage_state.json")

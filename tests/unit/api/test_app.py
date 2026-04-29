@@ -1,3 +1,5 @@
+from fastapi import FastAPI
+
 from dualai.agents.executor import Executor
 from dualai.agents.planner import Planner
 from dualai.api.app import create_app
@@ -5,7 +7,6 @@ from dualai.api.dependencies import AgentBundle
 from dualai.browser.fake_browser import FakeBrowser, FakePage
 from dualai.llm.fake_client import FakeLLMClient
 from dualai.schemas.task import Task
-from fastapi import FastAPI
 
 
 def _bundle(task: Task) -> AgentBundle:

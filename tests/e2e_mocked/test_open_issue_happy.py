@@ -1,11 +1,11 @@
 import pytest
+
 from dualai.agents.executor import Executor
 from dualai.agents.loop import run_loop
 from dualai.agents.planner import Planner
 from dualai.llm.fake_client import FakeLLMClient, Scripted
 from dualai.schemas.planner import PlannerDecision
 from dualai.schemas.task import Task
-
 from tests.e2e_mocked.scenarios import github_new_issue_scenario
 
 
@@ -44,9 +44,7 @@ async def test_mocked_open_issue_happy_path():
             {
                 "thought": "done",
                 "done": True,
-                "result": {
-                    "issue_url": "https://github.com/octocat/hello-world/issues/42"
-                },
+                "result": {"issue_url": "https://github.com/octocat/hello-world/issues/42"},
             },
         ),
     ]

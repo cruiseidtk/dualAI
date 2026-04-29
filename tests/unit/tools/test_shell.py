@@ -47,9 +47,7 @@ async def test_timeout_kills_long_command(tmp_path):
 async def test_truncates_huge_output(tmp_path):
     tool = ShellTool(workdir=tmp_path)
     # roughly 32KB of output
-    r = await tool.execute(
-        Bash(command=f"yes hello | head -c {MAX_OUTPUT_BYTES * 4}")
-    )
+    r = await tool.execute(Bash(command=f"yes hello | head -c {MAX_OUTPUT_BYTES * 4}"))
     assert r.truncated is True
     assert "truncated" in r.text
 

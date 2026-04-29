@@ -1,10 +1,13 @@
 from __future__ import annotations
+
 from typing import Any
-from playwright.async_api import async_playwright, Browser, BrowserContext, Page, Locator
-from dualai.schemas.action import Action, ActionResult
-from dualai.schemas.observation import Observation
+
+from playwright.async_api import Browser, BrowserContext, Locator, Page, async_playwright
+
 from dualai.browser.indexer import build_index
 from dualai.browser.session import storage_state_path
+from dualai.schemas.action import Action, ActionResult
+from dualai.schemas.observation import Observation
 
 
 class PlaywrightDriver:
@@ -70,7 +73,16 @@ class PlaywrightDriver:
             if name == "noop":
                 return ActionResult(ok=True, action="noop")
             if name == "wait":
-                await self._page.wait_for_load_state("load", timeout=action.timeout_ms)
+                if action.for_ == "selector":
+                    if not action.value:
+                        return ActionResult(
+                            ok=False,
+                            action="wait",
+                            error="selector wait requires value",
+                        )
+                    await self._page.wait_for_selector(action.value, timeout=action.timeout_ms)
+                else:
+                    await self._page.wait_for_load_state("load", timeout=action.timeout_ms)
                 return ActionResult(ok=True, action="wait")
             if name == "scroll":
                 delta = action.amount if action.direction == "down" else -action.amount
@@ -78,7 +90,11 @@ class PlaywrightDriver:
                 return ActionResult(ok=True, action="scroll")
             loc = self._locator_for(action.index)
             if loc is None:
-                return ActionResult(ok=False, action=name, error=f"no locator for index {action.index}")
+                return ActionResult(
+                    ok=False,
+                    action=name,
+                    error=f"no locator for index {action.index}",
+                )
             if name == "click":
                 await loc.click()
                 return ActionResult(ok=True, action="click")
@@ -115,7 +131,7 @@ def _compact_snapshot(tree: dict[str, Any] | None, depth: int = 4) -> str:
         role = n.get("role", "")
         name = (n.get("name") or "").replace("\n", " ").strip()[:80]
         lines.append(f"{'  '*d}{role} {name!r}".rstrip())
-        for c in (n.get("children") or []):
+        for c in n.get("children") or []:
             walk(c, d + 1)
 
     walk(tree, 0)

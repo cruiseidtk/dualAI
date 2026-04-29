@@ -1,9 +1,11 @@
 """Negative-path coverage for FakeBrowser.execute — exercises every error
 branch: unknown goto URL, bad click/type/extract indices, extract missing
 attribute, unsupported action name, and the press_enter submit transition."""
+
 from __future__ import annotations
 
 import pytest
+
 from dualai.browser.fake_browser import FakeBrowser, FakePage
 from dualai.schemas.action import (
     Click,
@@ -91,9 +93,7 @@ async def test_scroll_always_ok():
 @pytest.mark.asyncio
 async def test_type_press_enter_triggers_submit_transition():
     dest = FakePage(url="https://github.com/o/r/issues/1", title="Issue #1")
-    fb = FakeBrowser(
-        initial_page=_page(), transitions={("submit", 0): dest}
-    )
+    fb = FakeBrowser(initial_page=_page(), transitions={("submit", 0): dest})
     r = await fb.execute(TypeText(index=0, text="hi", press_enter=True))
     assert r.ok
     obs = await fb.observe(step=1)

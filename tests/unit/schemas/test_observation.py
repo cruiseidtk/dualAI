@@ -1,9 +1,13 @@
 import pytest
 from pydantic import ValidationError
-from dualai.schemas.observation import (
-    Observation, Interactable, WtermError, WtermErrorType,
-)
+
 from dualai.schemas.action import ActionResult
+from dualai.schemas.observation import (
+    Interactable,
+    Observation,
+    WtermError,
+    WtermErrorType,
+)
 
 
 def test_observation_round_trip():
@@ -64,8 +68,6 @@ def test_make_tool_output_short_text_unchanged():
     from dualai.schemas.action import ActionResult
     from dualai.schemas.observation import make_tool_output
 
-    out = make_tool_output(
-        ActionResult(ok=True, action="bash", text="hello world")
-    )
+    out = make_tool_output(ActionResult(ok=True, action="bash", text="hello world"))
     assert out.text == "hello world"
     assert out.truncated is False

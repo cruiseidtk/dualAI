@@ -1,4 +1,5 @@
 import pytest
+
 from dualai.agents.executor import Executor
 from dualai.llm.fake_client import FakeLLMClient, Scripted
 from dualai.schemas.action import Click

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-class CostCapExceeded(RuntimeError):
+class CostCapExceeded(RuntimeError):  # noqa: N818
     pass
 
 
@@ -27,11 +27,7 @@ class CostTracker:
         p = self._pricing.get(model)
         if p is None:
             return
-        cost = (
-            input_tokens * p.input_per_mtok + output_tokens * p.output_per_mtok
-        ) / 1_000_000
+        cost = (input_tokens * p.input_per_mtok + output_tokens * p.output_per_mtok) / 1_000_000
         self._total += cost
         if self._total > self._cap:
-            raise CostCapExceeded(
-                f"cap={self._cap} exceeded, total={self._total:.4f}"
-            )
+            raise CostCapExceeded(f"cap={self._cap} exceeded, total={self._total:.4f}")

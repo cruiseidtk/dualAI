@@ -8,12 +8,11 @@ returns an empty page state.
 This adapter also satisfies ``BrowserHost`` (it has ``observe``), so the
 Router will pick it up as the source of page observations.
 """
+
 from __future__ import annotations
 
 from dualai.browser.driver import BrowserDriver
-from dualai.schemas.action import Action
-from dualai.schemas.action import ActionResult as AR
-from dualai.schemas.action import BROWSER_ACTIONS
+from dualai.schemas.action import BROWSER_ACTIONS, Action, ActionResult
 from dualai.schemas.observation import Observation
 
 
@@ -29,9 +28,9 @@ class BrowserTool:
             await self._driver.start()
             self._started = True
 
-    async def execute(self, action: Action) -> AR:
+    async def execute(self, action: Action) -> ActionResult:
         if action.action not in self.handles:
-            return AR(
+            return ActionResult(
                 ok=False,
                 action=action.action,
                 error=f"BrowserTool cannot execute {action.action!r}",
@@ -41,9 +40,7 @@ class BrowserTool:
 
     async def observe(self, *, step: int) -> Observation:
         if not self._started:
-            return Observation(
-                step=step, url="", title="(browser not yet started)"
-            )
+            return Observation(step=step, url="", title="(browser not yet started)")
         return await self._driver.observe(step=step)
 
     async def close(self) -> None:

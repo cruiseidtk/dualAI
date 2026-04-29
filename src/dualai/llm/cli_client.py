@@ -16,6 +16,7 @@ Per-client opt-in env stripping: each subclass may set
 env. Use sparingly — only when a CLI's "external API key override"
 sabotages its own better auth path (Claude Code's subscription).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +27,7 @@ from abc import ABC, abstractmethod
 from pydantic import BaseModel, ValidationError
 
 from dualai.llm.cli_parsers import estimate_tokens, extract_json_block
-from dualai.llm.client import LLMUsage
+from dualai.llm.client import LLMUsage, ModelT
 
 
 class CliLLMClient(ABC):
@@ -43,14 +44,14 @@ class CliLLMClient(ABC):
     max_retries: int = 1
     strip_env: frozenset[str] = frozenset()
 
-    async def complete_json[M: BaseModel](
+    async def complete_json(
         self,
         *,
         system: str,
         user: str,
-        schema: type[M],
+        schema: type[ModelT],
         max_tokens: int,
-    ) -> tuple[M, LLMUsage]:
+    ) -> tuple[ModelT, LLMUsage]:
         del max_tokens  # CLIs don't expose this
         prompt = _build_prompt(system=system, user=user, schema=schema)
         last_err: Exception | None = None
@@ -74,9 +75,7 @@ class CliLLMClient(ABC):
         )
 
     def _subprocess_env(self) -> dict[str, str]:
-        return {
-            k: v for k, v in os.environ.items() if k not in self.strip_env
-        }
+        return {k: v for k, v in os.environ.items() if k not in self.strip_env}
 
     async def _invoke(self, prompt: str) -> str:
         proc = await asyncio.create_subprocess_exec(
@@ -139,7 +138,7 @@ class ClaudeCodeCliClient(CliLLMClient):
         try:
             envelope = json.loads(raw)
         except json.JSONDecodeError:
-            return raw      # fallback: treat as plain text
+            return raw  # fallback: treat as plain text
         if isinstance(envelope, dict) and "result" in envelope:
             return envelope["result"]
         return raw

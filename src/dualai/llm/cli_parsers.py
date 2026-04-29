@@ -2,6 +2,7 @@
 
 CLI tools return free-form text; these helpers pull out the JSON object
 we asked for (tolerating markdown fences) and estimate token counts."""
+
 from __future__ import annotations
 
 import re

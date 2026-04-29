@@ -4,6 +4,7 @@ import asyncio
 import json
 
 import pytest
+
 from dualai.observability.broadcast import EventBroadcaster
 
 
@@ -68,7 +69,7 @@ async def test_subscriber_disconnect_does_not_crash_publisher():
         await asyncio.sleep(0.05)
         w.close()
         await w.wait_closed()
-        await asyncio.sleep(0.05)   # let server notice disconnect
+        await asyncio.sleep(0.05)  # let server notice disconnect
         # Should not raise even though the subscriber is gone.
         await b.publish({"type": "planner", "step": 0})
     finally:

@@ -38,9 +38,7 @@ def build_router(builder: AgentBuilder) -> APIRouter:
                     planner=bundle.planner,
                     executor=bundle.executor,
                 )
-                await queue.put(
-                    {"event": "step", "data": {"steps": result.steps}}
-                )
+                await queue.put({"event": "step", "data": {"steps": result.steps}})
                 final_event = "done" if result.status == "done" else "aborted"
                 await queue.put(
                     {
@@ -49,9 +47,7 @@ def build_router(builder: AgentBuilder) -> APIRouter:
                     }
                 )
             except Exception as exc:
-                await queue.put(
-                    {"event": "error", "data": {"message": str(exc)}}
-                )
+                await queue.put({"event": "error", "data": {"message": str(exc)}})
             finally:
                 await queue.put({"event": "__stop__", "data": {}})
 

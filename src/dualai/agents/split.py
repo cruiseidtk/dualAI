@@ -13,6 +13,7 @@ asymmetric:
 The wire protocol lives in `dualai.schemas.control`; transport in
 `dualai.observability.control`.
 """
+
 from __future__ import annotations
 
 import time
@@ -26,7 +27,6 @@ from dualai.agents.loop import (
     _push_tool_output,
 )
 from dualai.agents.planner import Planner
-from dualai.browser.driver import BrowserDriver
 from dualai.observability.broadcast import EventBroadcaster
 from dualai.observability.control import (
     ChannelClosed,
@@ -96,9 +96,7 @@ async def run_planner_loop(
 
     async def _terminate(reason: str) -> RunResult:
         await client.send(End(status="aborted", reason=reason))
-        await _publish(
-            broadcaster, {"type": "aborted", "reason": reason, "step": step}
-        )
+        await _publish(broadcaster, {"type": "aborted", "reason": reason, "step": step})
         return RunResult(
             status="aborted",
             reason=reason,
@@ -112,9 +110,7 @@ async def run_planner_loop(
             return await _terminate("timeout")
 
         try:
-            decision, usage = await planner.decide(
-                goal=task.goal, observation=observation
-            )
+            decision, usage = await planner.decide(goal=task.goal, observation=observation)
             tracker.add(
                 model=usage.model,
                 input_tokens=usage.input_tokens,
@@ -137,17 +133,13 @@ async def run_planner_loop(
         )
 
         if decision.done:
-            await client.send(
-                End(status="done", result=decision.result)
-            )
+            await client.send(End(status="done", result=decision.result))
             await _publish(
                 broadcaster,
                 {
                     "type": "done",
                     "step": step,
-                    "result": decision.result.model_dump(mode="json")
-                    if decision.result
-                    else None,
+                    "result": decision.result.model_dump(mode="json") if decision.result else None,
                 },
             )
             return RunResult(
@@ -161,17 +153,19 @@ async def run_planner_loop(
         if step >= task.constraints.max_steps:
             return await _terminate("max_steps")
 
-        await client.send(
-            NextGoal(step=step, next_goal=decision.next_goal or "")
-        )
+        await client.send(NextGoal(step=step, next_goal=decision.next_goal or ""))
 
         try:
             report = await client.recv()
         except ChannelClosed as e:
             await _publish(
                 broadcaster,
-                {"type": "aborted", "reason": "executor_disconnected",
-                 "step": step, "detail": str(e)},
+                {
+                    "type": "aborted",
+                    "reason": "executor_disconnected",
+                    "step": step,
+                    "detail": str(e),
+                },
             )
             return RunResult(
                 status="aborted",
@@ -220,9 +214,7 @@ async def run_planner_loop(
                 },
             )
             recent_sigs.append(_action_signature(report.action))
-            recent_oks.append(
-                report.action_result.ok if report.action_result else True
-            )
+            recent_oks.append(report.action_result.ok if report.action_result else True)
             if len(recent_sigs) > same_action_repeat:
                 recent_sigs.pop(0)
                 recent_oks.pop(0)
@@ -273,9 +265,7 @@ async def run_executor_loop(
 
     start_msg = await server.recv()
     if not isinstance(start_msg, Start):
-        raise RuntimeError(
-            f"executor: expected Start, got {type(start_msg).__name__}"
-        )
+        raise RuntimeError(f"executor: expected Start, got {type(start_msg).__name__}")
 
     await _publish(
         broadcaster,
@@ -302,15 +292,22 @@ async def run_executor_loop(
             except ChannelClosed:
                 await _publish(
                     broadcaster,
-                    {"type": "executor_recv_end", "step": step,
-                     "reason": "planner_disconnected"},
+                    {
+                        "type": "executor_recv_end",
+                        "step": step,
+                        "reason": "planner_disconnected",
+                    },
                 )
                 return
             if isinstance(msg, End):
                 await _publish(
                     broadcaster,
-                    {"type": "executor_recv_end", "step": step,
-                     "status": msg.status, "reason": msg.reason},
+                    {
+                        "type": "executor_recv_end",
+                        "step": step,
+                        "status": msg.status,
+                        "reason": msg.reason,
+                    },
                 )
                 return
             assert isinstance(msg, NextGoal)
@@ -325,12 +322,16 @@ async def run_executor_loop(
             )
 
             try:
-                action, usage = await executor.act(
-                    next_goal=msg.next_goal, observation=observation
-                )
+                action, usage = await executor.act(next_goal=msg.next_goal, observation=observation)
             except Exception as exc:  # noqa: BLE001
-                await server.send(
-                    ExecutorFault(step=step + 1, error=str(exc))
+                await _publish(
+                    broadcaster,
+                    {
+                        "type": "action_result",
+                        "step": step + 1,
+                        "ok": False,
+                        "error": str(exc),
+                    },
                 )
                 await _publish(
                     broadcaster,
@@ -340,16 +341,9 @@ async def run_executor_loop(
                         "error": str(exc),
                     },
                 )
+                await server.send(ExecutorFault(step=step + 1, error=str(exc)))
                 continue
 
-            action_result = await host.execute(action)
-            _push_tool_output(tool_ring, action, action_result)
-            step += 1
-            new_obs = await host.observe(step=step)
-            new_obs = new_obs.model_copy(
-                update={"last_action_result": action_result}
-            )
-            new_obs = _attach_ring(new_obs, tool_ring)
             await _publish(
                 broadcaster,
                 {
@@ -360,6 +354,7 @@ async def run_executor_loop(
                     "tokens_out": usage.output_tokens,
                 },
             )
+            action_result = await host.execute(action)
             await _publish(
                 broadcaster,
                 {
@@ -373,6 +368,11 @@ async def run_executor_loop(
                     "truncated": action_result.truncated,
                 },
             )
+            _push_tool_output(tool_ring, action, action_result)
+            step += 1
+            new_obs = await host.observe(step=step)
+            new_obs = new_obs.model_copy(update={"last_action_result": action_result})
+            new_obs = _attach_ring(new_obs, tool_ring)
             await server.send(
                 StepReport(
                     step=step,

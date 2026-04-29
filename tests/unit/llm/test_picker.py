@@ -1,5 +1,3 @@
-import pytest
-
 from dualai.llm import picker
 
 
@@ -47,7 +45,8 @@ def test_detect_keys_treats_blank_as_absent(monkeypatch):
 
 def test_detect_clis_uses_shutil_which(monkeypatch):
     monkeypatch.setattr(
-        picker.shutil, "which",
+        picker.shutil,
+        "which",
         lambda name: f"/fake/{name}" if name == "claude" else None,
     )
     clis = picker.detect_clis()
@@ -81,7 +80,8 @@ def test_probe_claude_excluded_when_not_on_path(monkeypatch):
 def test_probe_claude_excluded_when_not_logged_in(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setattr(
-        picker.shutil, "which",
+        picker.shutil,
+        "which",
         lambda n: f"/fake/{n}" if n == "claude" else None,
     )
     _no_login(monkeypatch)
@@ -93,7 +93,8 @@ def test_probe_claude_excluded_when_not_logged_in(monkeypatch):
 def test_probe_claude_ok_when_projects_dir_has_entries(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setattr(
-        picker.shutil, "which",
+        picker.shutil,
+        "which",
         lambda n: f"/fake/{n}" if n == "claude" else None,
     )
     monkeypatch.setattr(picker, "_claude_logged_in", lambda: True)
@@ -111,7 +112,8 @@ def test_probe_claude_ignores_anthropic_key(monkeypatch):
     ``api`` backend, not ``claude``.
     """
     monkeypatch.setattr(
-        picker.shutil, "which",
+        picker.shutil,
+        "which",
         lambda n: f"/fake/{n}" if n == "claude" else None,
     )
     monkeypatch.setattr(picker, "_claude_logged_in", lambda: False)
@@ -124,7 +126,8 @@ def test_probe_gemini_excluded_when_not_authenticated(monkeypatch):
     no settings.json / GEMINI_API_KEY → must NOT show in menu."""
     _clear_keys(monkeypatch)
     monkeypatch.setattr(
-        picker.shutil, "which",
+        picker.shutil,
+        "which",
         lambda n: f"/fake/{n}" if n == "gemini" else None,
     )
     monkeypatch.setattr(picker, "_gemini_logged_in", lambda: False)
@@ -135,7 +138,8 @@ def test_probe_gemini_excluded_when_not_authenticated(monkeypatch):
 
 def test_probe_gemini_ok_with_settings_file(monkeypatch):
     monkeypatch.setattr(
-        picker.shutil, "which",
+        picker.shutil,
+        "which",
         lambda n: f"/fake/{n}" if n == "gemini" else None,
     )
     monkeypatch.setattr(picker, "_gemini_logged_in", lambda: True)
@@ -144,7 +148,8 @@ def test_probe_gemini_ok_with_settings_file(monkeypatch):
 
 def test_probe_codex_ok_with_auth_file(monkeypatch):
     monkeypatch.setattr(
-        picker.shutil, "which",
+        picker.shutil,
+        "which",
         lambda n: f"/fake/{n}" if n == "codex" else None,
     )
     monkeypatch.setattr(picker, "_codex_logged_in", lambda: True)
@@ -157,9 +162,7 @@ def test_probe_codex_ok_with_auth_file(monkeypatch):
 def test_runnable_options_filters_to_authenticated_only(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-x")
-    monkeypatch.setattr(
-        picker.shutil, "which", lambda n: f"/fake/{n}"
-    )
+    monkeypatch.setattr(picker.shutil, "which", lambda n: f"/fake/{n}")
     monkeypatch.setattr(picker, "_claude_logged_in", lambda: True)
     monkeypatch.setattr(picker, "_codex_logged_in", lambda: False)
     monkeypatch.setattr(picker, "_gemini_logged_in", lambda: False)
@@ -206,7 +209,8 @@ def test_pick_backend_accepts_name_input(monkeypatch):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-x")
     monkeypatch.setattr(
-        picker.shutil, "which",
+        picker.shutil,
+        "which",
         lambda n: f"/fake/{n}" if n == "claude" else None,
     )
     monkeypatch.setattr(picker, "_claude_logged_in", lambda: True)
@@ -235,7 +239,8 @@ def test_status_section_shows_unauthenticated_with_hint(monkeypatch, capsys):
     _clear_keys(monkeypatch)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-x")
     monkeypatch.setattr(
-        picker.shutil, "which",
+        picker.shutil,
+        "which",
         lambda n: f"/fake/{n}" if n == "gemini" else None,
     )
     _no_login(monkeypatch)

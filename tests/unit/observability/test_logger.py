@@ -1,6 +1,7 @@
 import logging
 
 import structlog
+
 from dualai.observability.logger import configure_logging, get_logger
 
 

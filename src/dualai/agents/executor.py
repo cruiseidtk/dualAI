@@ -19,9 +19,7 @@ class Executor:
         self._llm = llm
         self._max_tokens = max_tokens
 
-    async def act(
-        self, *, next_goal: str, observation: Observation
-    ) -> tuple[Action, LLMUsage]:
+    async def act(self, *, next_goal: str, observation: Observation) -> tuple[Action, LLMUsage]:
         envelope, usage = await self._llm.complete_json(
             system=executor_system(),
             user=executor_user(next_goal=next_goal, observation=observation),

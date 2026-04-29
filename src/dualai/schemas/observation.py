@@ -1,9 +1,11 @@
-from enum import Enum
+from enum import StrEnum
+
 from pydantic import BaseModel, Field
+
 from dualai.schemas.action import ActionResult
 
 
-class WtermErrorType(str, Enum):
+class WtermErrorType(StrEnum):
     timeout = "timeout"
     selector_not_found = "selector_not_found"
     navigation_failed = "navigation_failed"
@@ -79,6 +81,4 @@ class Observation(BaseModel):
     interactables: list[Interactable] = Field(default_factory=list, max_length=500)
     last_action_result: ActionResult | None = None
     errors: list[WtermError] = Field(default_factory=list, max_length=50)
-    tool_outputs: list[ToolOutput] = Field(
-        default_factory=list, max_length=TOOL_OUTPUT_RING_SIZE
-    )
+    tool_outputs: list[ToolOutput] = Field(default_factory=list, max_length=TOOL_OUTPUT_RING_SIZE)

@@ -1,11 +1,24 @@
 from __future__ import annotations
+
 from typing import Any
+
 from dualai.schemas.observation import Interactable
 
-ARIA_INTERACTABLE_ROLES: frozenset[str] = frozenset({
-    "button", "link", "textbox", "searchbox", "combobox",
-    "checkbox", "radio", "switch", "menuitem", "tab", "option",
-})
+ARIA_INTERACTABLE_ROLES: frozenset[str] = frozenset(
+    {
+        "button",
+        "link",
+        "textbox",
+        "searchbox",
+        "combobox",
+        "checkbox",
+        "radio",
+        "switch",
+        "menuitem",
+        "tab",
+        "option",
+    }
+)
 
 
 def build_index(

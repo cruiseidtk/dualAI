@@ -6,13 +6,13 @@ If the schema diff is intentional (new route / field / status code), regenerate:
 
 Then review the diff before committing — that diff IS the contract change.
 """
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
 from dualai.api.app import create_app
-
 from tests.contract.regenerate_openapi import _null_builder
 
 BASELINE = Path(__file__).resolve().parents[2] / "docs" / "openapi.json"

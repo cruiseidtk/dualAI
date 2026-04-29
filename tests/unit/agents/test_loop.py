@@ -1,4 +1,5 @@
 import pytest
+
 from dualai.agents.executor import Executor
 from dualai.agents.loop import run_loop
 from dualai.agents.planner import Planner
@@ -20,9 +21,7 @@ def _page() -> FakePage:
 
 @pytest.mark.asyncio
 async def test_loop_reaches_done():
-    dest = FakePage(
-        url="https://github.com/o/r/issues/1", title="Issue 1", interactables=[]
-    )
+    dest = FakePage(url="https://github.com/o/r/issues/1", title="Issue 1", interactables=[])
     fb = FakeBrowser(initial_page=_page(), transitions={("click", 0): dest})
     planner_llm = FakeLLMClient(
         [
@@ -83,9 +82,7 @@ async def test_loop_aborts_on_max_steps():
         [
             Scripted(
                 schema=Executor.SCHEMA,
-                payload={
-                    "action_payload": {"action": "noop", "reason": "re-observe"}
-                },
+                payload={"action_payload": {"action": "noop", "reason": "re-observe"}},
             )
             for _ in range(10)
         ]
@@ -163,9 +160,7 @@ async def test_loop_does_not_abort_on_repeated_successful_actions():
                 payload={
                     "thought": "done",
                     "done": True,
-                    "result": {
-                        "issue_url": "https://github.com/o/r/issues/1"
-                    },
+                    "result": {"issue_url": "https://github.com/o/r/issues/1"},
                 },
             )
         ]

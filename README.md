@@ -43,9 +43,11 @@ Chromium unless the LLM emits a `goto` / `click` / `type`.
 # Terminal 2 — executor (waits for planner; browser stays cold until needed)
 dualai executor                       # workdir defaults to cwd
 dualai executor --workdir /path/to/project
+dualai executor --port 12000          # optional fixed control port
 
 # Terminal 1 — planner (you type the goal here)
 dualai planner                        # GitHub URL auto-derived from cwd's git remote
+dualai planner --control-port 12000   # pair with a fixed executor port
 dualai planner --no-url               # pure code/shell task, no browser intent
 dualai planner "open an issue titled 'login bug' on the current repo"
 

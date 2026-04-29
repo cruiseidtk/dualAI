@@ -33,21 +33,16 @@ def _make_llm(*, role: str, override: str | None = None) -> LLMClient:
     """
     backend = override or os.environ.get(f"DUALAI_{role.upper()}_CLI", "api")
     if backend == "api":
-        model = (
-            DEFAULT_MODEL_PLANNER if role == "planner" else DEFAULT_MODEL_EXECUTOR
-        )
+        model = DEFAULT_MODEL_PLANNER if role == "planner" else DEFAULT_MODEL_EXECUTOR
         return AnthropicLLMClient(model=model)
     if backend in CLI_BACKENDS:
         return CLI_BACKENDS[backend]()
     raise ValueError(
-        f"unknown {role} backend: {backend!r}. "
-        f"valid: api, {', '.join(CLI_BACKENDS)}"
+        f"unknown {role} backend: {backend!r}. " f"valid: api, {', '.join(CLI_BACKENDS)}"
     )
 
 
-def make_tool_host(
-    *, start_url: str | None, workdir: Path | None = None
-) -> Router:
+def make_tool_host(*, start_url: str | None, workdir: Path | None = None) -> Router:
     """Build the multi-tool Router used by Executor.
 
     ``start_url=None`` keeps the browser cold; the LLM must `goto` first
@@ -76,17 +71,11 @@ def _production_builder(
     planner_backend: str | None = None,
     executor_backend: str | None = None,
 ) -> AgentBundle:
-    host = make_tool_host(
-        start_url=str(task.start_url) if task.start_url else None
-    )
+    host = make_tool_host(start_url=str(task.start_url) if task.start_url else None)
     return AgentBundle(
         browser=host,
-        planner=Planner(
-            llm=_make_llm(role="planner", override=planner_backend)
-        ),
-        executor=Executor(
-            llm=_make_llm(role="executor", override=executor_backend)
-        ),
+        planner=Planner(llm=_make_llm(role="planner", override=planner_backend)),
+        executor=Executor(llm=_make_llm(role="executor", override=executor_backend)),
     )
 
 

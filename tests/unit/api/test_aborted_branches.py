@@ -1,8 +1,11 @@
 """/run must emit the 'aborted' event (SSE) and the correct JSON body when
 the loop bails out via a safety guard. Complements the happy-path tests."""
+
 from __future__ import annotations
 
 import json
+
+from fastapi.testclient import TestClient
 
 from dualai.agents.executor import Executor
 from dualai.agents.planner import Planner
@@ -13,7 +16,6 @@ from dualai.llm.fake_client import FakeLLMClient, Scripted
 from dualai.schemas.observation import Interactable
 from dualai.schemas.planner import PlannerDecision
 from dualai.schemas.task import Task
-from fastapi.testclient import TestClient
 
 
 def _action_loop_builder():
@@ -67,9 +69,7 @@ def _parse_sse(lines) -> list[dict]:
         if raw.startswith("event: "):
             current = raw[len("event: ") :]
         elif raw.startswith("data: ") and current is not None:
-            events.append(
-                {"event": current, "data": json.loads(raw[len("data: ") :])}
-            )
+            events.append({"event": current, "data": json.loads(raw[len("data: ") :])})
             current = None
     return events
 
@@ -109,9 +109,7 @@ def test_run_result_round_trips_through_json():
     from dualai.schemas.result import RunResult
 
     client = TestClient(create_app(builder=_action_loop_builder()))
-    body = client.post(
-        "/run", json=_PAYLOAD, headers={"Accept": "application/json"}
-    ).json()
+    body = client.post("/run", json=_PAYLOAD, headers={"Accept": "application/json"}).json()
     parsed = RunResult.model_validate(body)
     assert parsed.status == "aborted"
     assert parsed.reason == "action_loop"

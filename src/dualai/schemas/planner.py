@@ -1,4 +1,5 @@
 from pydantic import BaseModel, model_validator
+
 from dualai.schemas._validators import HttpUrlStr
 
 
@@ -20,8 +21,7 @@ class PlannerResult(BaseModel):
     def _at_least_one_field(self) -> "PlannerResult":
         if not (self.issue_url or self.summary or self.artifact):
             raise ValueError(
-                "PlannerResult must set at least one of "
-                "issue_url / summary / artifact"
+                "PlannerResult must set at least one of " "issue_url / summary / artifact"
             )
         return self
 
