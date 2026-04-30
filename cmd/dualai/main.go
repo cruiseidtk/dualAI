@@ -1,0 +1,450 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/cruiseidtk/dualai/internal/agent"
+	"github.com/cruiseidtk/dualai/internal/browser"
+	"github.com/cruiseidtk/dualai/internal/control"
+	"github.com/cruiseidtk/dualai/internal/httpapi"
+	"github.com/cruiseidtk/dualai/internal/llm"
+	"github.com/cruiseidtk/dualai/internal/observe"
+	"github.com/cruiseidtk/dualai/internal/protocol"
+	"github.com/cruiseidtk/dualai/internal/tools"
+)
+
+const controlPortFile = "var/dualai-control.port"
+const watchPortFile = "var/dualai.port"
+
+func main() {
+	loadDotEnv(".env")
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "executor":
+		err = runExecutor(os.Args[2:])
+	case "watch":
+		err = runWatch(os.Args[2:])
+	case "planner":
+		err = runPlanner(os.Args[2:])
+	case "run":
+		err = runSingle(os.Args[2:])
+	case "doctor":
+		err = runDoctor()
+	case "serve":
+		err = runServe(os.Args[2:])
+	default:
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: dualai <run|planner|executor|watch|doctor|serve> [options]")
+}
+
+func runSingle(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	noWatch := fs.Bool("no-watch", false, "disable watch broadcaster")
+	quiet := fs.Bool("quiet", false, "suppress live event rendering")
+	noURL := fs.Bool("no-url", false, "skip git-remote URL derivation")
+	workdirFlag := fs.String("workdir", "", "cwd-jail root")
+	plannerBackend := fs.String("planner", "", "planner backend")
+	executorBackend := fs.String("executor", "", "executor backend")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	goal, err := resolveGoal("dualai run", fs.Args())
+	if err != nil {
+		return err
+	}
+	startURL, err := resolveURL(*noURL)
+	if err != nil {
+		return err
+	}
+	workdir, err := resolveWorkdir(*workdirFlag)
+	if err != nil {
+		return err
+	}
+	plannerClient, err := llm.NewForRole("planner", *plannerBackend)
+	if err != nil {
+		return err
+	}
+	executorClient, err := llm.NewForRole("executor", *executorBackend)
+	if err != nil {
+		return err
+	}
+	sink, cleanup, err := makeSink(!*quiet, !*noWatch)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	task := protocol.Task{Goal: goal, StartURL: startURL, Constraints: protocol.DefaultConstraints()}
+	router := tools.NewRouterWithBrowser(workdir, browser.New(startURL))
+	defer router.Close()
+	result := agent.LocalLoop{
+		Task:        task,
+		PlannerLLM:  plannerClient,
+		ExecutorLLM: executorClient,
+		Tools:       router,
+		Sink:        sink,
+	}.Run(context.Background())
+	return printResult(result)
+}
+
+func runExecutor(args []string) error {
+	fs := flag.NewFlagSet("executor", flag.ContinueOnError)
+	backend := fs.String("executor", "", "executor LLM backend: api, claude, codex, gemini")
+	workdirFlag := fs.String("workdir", "", "cwd-jail root for shell + filesystem tools")
+	portFlag := fs.Int("port", 0, "executor control port")
+	quiet := fs.Bool("quiet", false, "suppress live event rendering")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	absWorkdir, err := resolveWorkdir(*workdirFlag)
+	if err != nil {
+		return err
+	}
+	client, err := llm.New(*backend)
+	if err != nil {
+		return err
+	}
+	server, port, err := control.Listen(*portFlag)
+	if err != nil {
+		return err
+	}
+	defer server.Close()
+	if err := writePortFile(controlPortFile, port); err != nil {
+		return err
+	}
+	defer os.Remove(controlPortFile)
+
+	fmt.Fprintf(os.Stderr, "[executor] listening on 127.0.0.1:%d — run `dualai planner` in another terminal\n", port)
+	fmt.Fprintf(os.Stderr, "[workdir] %s\n", absWorkdir)
+	if err := server.Accept(); err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	var sink agent.EventSink
+	if !*quiet {
+		sink = agent.LocalSink
+	}
+	router := tools.NewRouterWithBrowser(absWorkdir, browser.New(nil))
+	defer router.Close()
+	loop := agent.ExecutorLoop{
+		Server: server,
+		LLM:    client,
+		Tools:  router,
+		Sink:   sink,
+	}
+	return loop.Run(ctx)
+}
+
+func runPlanner(args []string) error {
+	fs := flag.NewFlagSet("planner", flag.ContinueOnError)
+	noWatch := fs.Bool("no-watch", false, "disable watch broadcaster")
+	quiet := fs.Bool("quiet", false, "suppress live event rendering")
+	noURL := fs.Bool("no-url", false, "skip git-remote URL derivation")
+	backendFlag := fs.String("planner", "", "planner backend")
+	controlPort := fs.Int("control-port", 0, "executor control port")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	goal, err := resolveGoal("dualai planner", fs.Args())
+	if err != nil {
+		return err
+	}
+	startURL, err := resolveURL(*noURL)
+	if err != nil {
+		return err
+	}
+	port := *controlPort
+	if port == 0 {
+		port, err = readPortFile(controlPortFile)
+		if err != nil {
+			return fmt.Errorf("no executor port (looked in %s)", controlPortFile)
+		}
+	}
+	client, err := llm.NewForRole("planner", *backendFlag)
+	if err != nil {
+		return err
+	}
+	conn, err := control.Dial("127.0.0.1", port)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	sink, cleanup, err := makeSink(!*quiet, !*noWatch)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	task := protocol.Task{Goal: goal, StartURL: startURL, Constraints: protocol.DefaultConstraints()}
+	result := agent.PlannerLoop{Task: task, Client: conn, LLM: client, Sink: sink}.Run(context.Background())
+	return printResult(result)
+}
+
+func runWatch(args []string) error {
+	fs := flag.NewFlagSet("watch", flag.ContinueOnError)
+	role := fs.String("role", "", "filter events to planner or executor")
+	portFlag := fs.Int("port", 0, "watch port")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	port := *portFlag
+	if port == 0 {
+		var err error
+		port, err = readPortFile(watchPortFile)
+		if err != nil {
+			return fmt.Errorf("no active planner (looked for port in %s)", watchPortFile)
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	return control.Watch(ctx, "127.0.0.1", port, *role, observe.Render)
+}
+
+func runDoctor() error {
+	fmt.Println("dualai doctor")
+	for _, name := range []string{"claude", "codex", "gemini"} {
+		if path, err := exec.LookPath(name); err == nil {
+			fmt.Printf("  ok %-8s %s\n", name, path)
+		} else {
+			fmt.Printf("  missing %-8s\n", name)
+		}
+	}
+	if os.Getenv("ANTHROPIC_API_KEY") != "" {
+		fmt.Println("  ok ANTHROPIC_API_KEY")
+	} else {
+		fmt.Println("  missing ANTHROPIC_API_KEY")
+	}
+	return nil
+}
+
+func runServe(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	host := fs.String("host", "127.0.0.1", "listen host")
+	port := fs.Int("port", 8000, "listen port")
+	workdirFlag := fs.String("workdir", "", "cwd-jail root")
+	plannerBackend := fs.String("planner", "", "planner backend")
+	executorBackend := fs.String("executor", "", "executor backend")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	workdir, err := resolveWorkdir(*workdirFlag)
+	if err != nil {
+		return err
+	}
+	addr := fmt.Sprintf("%s:%d", *host, *port)
+	fmt.Fprintf(os.Stderr, "[http] listening on http://%s\n", addr)
+	server := httpapi.Server{
+		Workdir:         workdir,
+		PlannerBackend:  *plannerBackend,
+		ExecutorBackend: *executorBackend,
+	}
+	return http.ListenAndServe(addr, server.Handler())
+}
+
+func makeSink(local, publish bool) (agent.EventSink, func(), error) {
+	var b *control.Broadcaster
+	cleanup := func() {}
+	if publish {
+		var port int
+		var err error
+		b, port, err = control.StartBroadcaster(0)
+		if err != nil {
+			return nil, cleanup, err
+		}
+		if err := writePortFile(watchPortFile, port); err != nil {
+			_ = b.Close()
+			return nil, cleanup, err
+		}
+		fmt.Fprintf(os.Stderr, "[watch] listening on 127.0.0.1:%d — `dualai watch` in another terminal\n", port)
+		cleanup = func() {
+			_ = b.Close()
+			_ = os.Remove(watchPortFile)
+		}
+	}
+	return func(event map[string]any) {
+		if local {
+			agent.LocalSink(event)
+		}
+		if b != nil {
+			b.Publish(event)
+		}
+	}, cleanup, nil
+}
+
+func printResult(result protocol.RunResult) error {
+	raw, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(raw))
+	if result.Status != "done" {
+		return fmt.Errorf("%s", result.Reason)
+	}
+	return nil
+}
+
+func writePortFile(path string, port int) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(strconv.Itoa(port)), 0o644)
+}
+
+func readPortFile(path string) (int, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(string(raw)))
+}
+
+func resolveGoal(promptLabel string, args []string) (string, error) {
+	goal := strings.TrimSpace(strings.Join(args, " "))
+	if goal != "" {
+		return goal, nil
+	}
+	fmt.Fprintf(os.Stderr, "%s — type your goal and press Enter.\n", promptLabel)
+	fmt.Fprint(os.Stderr, "goal> ")
+	reader := bufio.NewReader(os.Stdin)
+	line, err := reader.ReadString('\n')
+	if err != nil && strings.TrimSpace(line) == "" {
+		return "", err
+	}
+	goal = strings.TrimSpace(line)
+	if goal == "" {
+		return "", fmt.Errorf("empty goal")
+	}
+	return goal, nil
+}
+
+func resolveWorkdir(value string) (string, error) {
+	workdir := value
+	if workdir == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		workdir = cwd
+	}
+	abs, err := filepath.Abs(workdir)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(abs)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("workdir is not a directory: %s", abs)
+	}
+	return abs, nil
+}
+
+func resolveURL(noURL bool) (*string, error) {
+	if noURL {
+		fmt.Fprintln(os.Stderr, "[url] (none — pure code/shell task)")
+		return nil, nil
+	}
+	out, err := exec.Command("git", "remote", "get-url", "origin").Output()
+	if err != nil {
+		return nil, fmt.Errorf("current directory is not a git repo or has no origin remote (pass --no-url for code/shell tasks)")
+	}
+	url := normalizeRemote(strings.TrimSpace(string(out)))
+	fmt.Fprintf(os.Stderr, "[url] %s  (from git remote)\n", url)
+	return &url, nil
+}
+
+func normalizeRemote(remote string) string {
+	if strings.HasPrefix(remote, "git@") {
+		rest := strings.TrimPrefix(remote, "git@")
+		host, path, ok := strings.Cut(rest, ":")
+		if ok {
+			remote = "https://" + resolveSSHAlias(host) + "/" + path
+		}
+	} else if strings.HasPrefix(remote, "ssh://") {
+		rest := strings.TrimPrefix(remote, "ssh://")
+		if _, after, ok := strings.Cut(rest, "@"); ok {
+			rest = after
+		}
+		host, path, ok := strings.Cut(rest, "/")
+		if ok {
+			remote = "https://" + resolveSSHAlias(host) + "/" + path
+		}
+	}
+	return strings.TrimSuffix(remote, ".git")
+}
+
+func resolveSSHAlias(host string) string {
+	raw, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".ssh", "config"))
+	if err != nil {
+		return host
+	}
+	current := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		switch strings.ToLower(fields[0]) {
+		case "host":
+			current = false
+			for _, pattern := range fields[1:] {
+				if pattern == host {
+					current = true
+				}
+			}
+		case "hostname":
+			if current {
+				return fields[1]
+			}
+		}
+	}
+	return host
+}
+
+func loadDotEnv(path string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		if key != "" && os.Getenv(key) == "" {
+			_ = os.Setenv(key, val)
+		}
+	}
+}

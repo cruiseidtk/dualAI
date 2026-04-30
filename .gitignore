@@ -9,6 +9,8 @@ test-results/
 .coverage
 htmlcov/
 dist/
+build/
+/dualai
 *.egg-info/
 .env
 storage_state.json
