@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -256,13 +257,19 @@ func runServe(args []string) error {
 		return err
 	}
 	addr := fmt.Sprintf("%s:%d", *host, *port)
-	fmt.Fprintf(os.Stderr, "[http] listening on http://%s\n", addr)
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	// Print the actually-bound port so callers passing --port 0 (random)
+	// can read it from stderr; tests and smoke scripts rely on this.
+	fmt.Fprintf(os.Stderr, "[http] listening on http://%s\n", listener.Addr())
 	server := httpapi.Server{
 		Workdir:         workdir,
 		PlannerBackend:  *plannerBackend,
 		ExecutorBackend: *executorBackend,
 	}
-	return http.ListenAndServe(addr, server.Handler())
+	return http.Serve(listener, server.Handler())
 }
 
 func makeSink(local, publish bool) (agent.EventSink, func(), error) {
