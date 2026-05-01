@@ -1,8 +1,14 @@
 # dualAI — Agent 分層架構設計
 
+> **HISTORICAL DOCUMENT.** This spec describes the original Python
+> (FastAPI + Playwright + Pydantic) architecture that has since been
+> rewritten in Go and the Python tree deleted. See
+> [`docs/implementation.md`](../../implementation.md) for the current
+> runtime. Kept for archaeological reference.
+
 - **日期**：2026-04-23
 - **參考文件**：`/Users/cruise/Desktop/ai-agent-architecture.md`
-- **狀態**：Design approved, pending implementation plan
+- **狀態**：Superseded by the Go rewrite (see git tag `last-with-python`).
 
 ---
 

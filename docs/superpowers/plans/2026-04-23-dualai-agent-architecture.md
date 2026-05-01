@@ -1,5 +1,11 @@
 # dualAI Agent Architecture Implementation Plan
 
+> **HISTORICAL DOCUMENT.** This plan implemented the original Python
+> (FastAPI + Playwright + Pydantic) runtime. The Python tree has since
+> been deleted and replaced by the Go rewrite documented in
+> [`docs/implementation.md`](../../implementation.md). Kept for
+> archaeological reference; do not follow these tasks for current work.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build an MVP AI agent system that opens a GitHub Issue purely through UI automation, driven by a Planner (Haiku 4.5) + Executor (Sonnet 4.6) ReAct loop over Playwright.
