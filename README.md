@@ -5,18 +5,24 @@ The Executor wields a multi-tool palette — browser, shell, filesystem —
 so the same loop can drive code tasks, GitHub UI automation, or both
 mixed together.
 
+Implementation details and architecture notes live in
+[docs/implementation.md](docs/implementation.md).
+
 ## Quick start
 
 ```bash
 # 1. Install
-uv venv && source .venv/bin/activate
-uv pip install -e ".[dev]"
-python -m playwright install chromium      # only needed if you'll use the browser
+./scripts/build.sh binary    # produces dist/dualai
+# or, with the toolchain on PATH:
+go install ./cmd/dualai
 
 # 2. Configure
 cp .env.example .env
 # Fill in ANTHROPIC_API_KEY (or rely on a local CLI: claude / codex / gemini)
 ```
+
+`go test -race ./...` exercises the full unit + integration suite,
+including the real chromedp browser fixture.
 
 ### One-terminal (recommended for solo use)
 
@@ -63,27 +69,30 @@ only the final result / startup banner. `dualai watch` is still useful
 when observing from a third machine or aggregating both sides into one
 log.
 
-On startup each side detects which LLM backends are usable — env API
-keys (`ANTHROPIC_API_KEY`, also reports `OPENAI_API_KEY`,
-`GEMINI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`,
-`GROQ_API_KEY`) and CLI binaries on PATH (`claude`, `codex`, `gemini`)
-— and shows a numbered menu to choose. Skip the menu by passing
-`--planner <backend>` / `--executor <backend>` or by exporting
-`DUALAI_PLANNER_CLI` / `DUALAI_EXECUTOR_CLI`. Planner and executor pick
-independently — you can mix freely (e.g. planner via local CLI,
-executor via API).
+### Backend selection
+
+`api` (Anthropic API) is the default. Override per role with
+`--planner` / `--executor`, or by exporting `DUALAI_PLANNER_CLI` /
+`DUALAI_EXECUTOR_CLI`. Valid values: `api`, `claude`, `codex`, `gemini`.
+Run `dualai doctor` to see which CLI binaries are on PATH and whether
+`ANTHROPIC_API_KEY` is set.
+
+Planner and executor pick independently — you can mix freely (e.g.
+planner via local CLI, executor via API).
 
 ### HTTP server
 
 ```bash
-uvicorn "dualai.app_factory:production_app" --factory --port 8000
+dualai serve --port 8000
 curl -N -H "Accept: text/event-stream" \
      -H "Content-Type: application/json" \
      -d '{"goal":"summarise README.md"}' http://localhost:8000/run
 ```
 
 `start_url` in the `/run` payload is **optional**. Omitting it keeps
-the browser cold; include it to seed a browser task.
+the browser cold; include it to seed a browser task. Drop the
+`Accept: text/event-stream` header to receive a single JSON
+`RunResult` body instead of an SSE stream.
 
 ## Tool palette
 
@@ -109,9 +118,12 @@ the threat model. Read this before running.
   Paths resolving outside the executor's workdir are rejected. Once
   inside the shell, `cd /etc` and similar is allowed — same as running
   bash interactively in that workdir.
-- **No confirmation prompts.** The user is expected to launch the
-  executor in a clean checkout (or VM/container). `git status`
-  before/after gives a visual diff of damage.
+- **Approval prompts for risky shell actions in split mode.** The
+  executor pauses before obvious high-risk `bash` commands such as
+  `sudo`, `rm -rf`, `git push`, `git reset --hard`, recursive
+  permission changes, and downloaded-code pipe-to-shell. The planner
+  terminal asks for approval; non-interactive planners deny by default.
+  This is a best-effort guard, not a sandbox.
 - **Network is allowed in `bash`** (`curl`, `git push`, …) — same
   trust model as Claude Code.
 - **Cost cap and step cap** still abort runaway runs. Action-loop
@@ -127,18 +139,22 @@ hardening for ergonomic parity with Claude Code.
 
 Five-layer stack:
 
-1. **FastAPI HTTP** — `POST /run` with JSON or SSE response (single-process).
+1. **HTTP** — `POST /run` (Go `internal/httpapi`) with JSON or SSE
+   response.
 2. **Planner** (Haiku 4.5 by default) — owns timeout, max_steps, cost
    cap, error/action-loop detectors. Emits `next_goal` only.
 3. **Executor** (Sonnet 4.6 by default) — emits one primitive action.
-4. **ToolHost router** — dispatches each action to the matching tool:
-   `BrowserTool` (lazy `PlaywrightDriver`), `ShellTool`,
-   `FilesystemTool`. Each tool reports an `ActionResult`.
-5. **wterm** — structured browser observations from ARIA snapshots.
+4. **Tool router** (`internal/tools`) — dispatches each action to the
+   matching tool: browser (chromedp, lazy), shell, filesystem. Each
+   tool reports an `ActionResult`.
+5. **Observation** — structured browser snapshot from a DOM-derived
+   role/name index plus a tool-output ring for shell/filesystem.
 
 The CLI splits Planner and Executor into two processes that talk over
-loopback TCP using a Pydantic-validated JSON-line protocol
-(`dualai.schemas.control` + `dualai.observability.control`):
+loopback TCP using a JSON-line protocol defined in
+`internal/protocol`. Wire compatibility with the previous Python
+reference is locked by golden-snapshot tests under
+`internal/protocol/testdata/` and `tests/crossruntime/`.
 
 ```
 ┌──────────────┐  next_goal   ┌────────────────────────────────────┐
@@ -152,9 +168,12 @@ loopback TCP using a Pydantic-validated JSON-line protocol
 
 ## Testing
 
-| Layer | Command |
-|---|---|
-| Unit + API + Mocked E2E | `pytest -m "unit or api or e2e_mocked"` |
-| Integration (real Playwright, local fixtures) | `pytest -m integration` |
-| Coverage | `pytest --cov=src/dualai` |
-| Real E2E (needs `E2E_*` env) | `pytest -m e2e` |
+```bash
+go test -race ./...                      # unit + integration suite
+go test -tags browser_external \
+        -run TestGitHubProbe \
+        ./internal/browser/              # opt-in real-network browser probe
+```
+
+See [docs/implementation.md](docs/implementation.md) for layer-by-layer
+test coverage and the cross-runtime wire compatibility approach.

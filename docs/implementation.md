@@ -1,27 +1,18 @@
 # dualAI Implementation Guide
 
-This document describes the current implementation after the Go rewrite
-work. It is intended for maintainers and coding agents that need to
-extend, verify, or finish the migration without rediscovering the
-architecture from scratch.
+This document describes the current Go implementation. It is intended
+for maintainers and coding agents that need to extend or verify the
+runtime without rediscovering the architecture from scratch.
 
 ## Current State
 
-dualAI currently has two runtime paths:
-
-- **Go native path** under `cmd/dualai` and `internal/*`.
-- **Python reference path** under `src/dualai`.
-
-The Go path is the new primary implementation target. The Python path is
-still kept as a regression reference until Go parity is proven by tests
-and real usage.
-
-Implemented in Go:
+The runtime lives under `cmd/dualai` (entry point) and `internal/*`
+(packages). It implements:
 
 - CLI: `run`, `planner`, `executor`, `watch`, `doctor`, `serve`
 - Split planner/executor JSONL protocol
 - Watch event client and broadcaster
-- Planner/executor local ReAct loop
+- Planner/executor split + local ReAct loop
 - Anthropic API backend
 - CLI LLM backends: `claude`, `codex`, `gemini`
 - Browser tool via `chromedp`
@@ -30,16 +21,13 @@ Implemented in Go:
 - HTTP `POST /run` with JSON and SSE modes
 - Cost cap, max steps, timeout, error loop, and action loop guards
 
-Still retained in Python:
-
-- Existing FastAPI runtime and tests
-- Existing Playwright browser implementation
-- Pydantic schemas and OpenAPI snapshot
-- Existing Python CLI and split runtime
+> **Migration note.** A Python reference implementation lives under
+> `src/dualai/` pending deletion. Wire compatibility with that reference
+> is locked by the cross-runtime golden tests described below; the
+> Python tree is no longer required for normal use and can be removed
+> without losing parity.
 
 ## Entry Points
-
-Go CLI:
 
 ```bash
 go run ./cmd/dualai run --no-url "summarise README.md"
@@ -50,30 +38,13 @@ go run ./cmd/dualai doctor
 go run ./cmd/dualai serve --port 8000
 ```
 
-Python CLI remains available through the installed console script:
+Build a binary into `dist/dualai`:
 
 ```bash
-dualai run --no-url "summarise README.md"
-dualai planner --control-port 12000 --no-url "summarise README.md"
-dualai executor --port 12000
-dualai watch
-```
-
-Go binary build:
-
-```bash
-./scripts/build.sh binary
-```
-
-When `go.mod` and `cmd/dualai` exist, `scripts/build.sh binary` builds:
-
-```bash
-go build -o dist/dualai ./cmd/dualai
+./scripts/build.sh binary    # wraps `go build -o dist/dualai ./cmd/dualai`
 ```
 
 ## Package Layout
-
-Go implementation:
 
 | Path | Responsibility |
 |---|---|
@@ -83,21 +54,10 @@ Go implementation:
 | `internal/tools` | Tool router, shell tool, filesystem tool, jail helpers |
 | `internal/browser` | `chromedp` browser tool and DOM interactable indexing |
 | `internal/llm` | Anthropic API client, CLI LLM clients, prompts, JSON extraction |
+| `internal/llm/llmtest` | Deterministic LLM client for tests |
 | `internal/control` | JSONL control server/client, event broadcaster, watch client |
 | `internal/observe` | Event rendering for local streams and watch |
-| `internal/httpapi` | Go HTTP `POST /run` endpoint |
-
-Python reference implementation:
-
-| Path | Responsibility |
-|---|---|
-| `src/dualai/cli.py` | Python CLI |
-| `src/dualai/agents` | Python planner/executor loops |
-| `src/dualai/schemas` | Pydantic schemas and JSON protocol shape |
-| `src/dualai/tools` | Python shell/filesystem/browser router |
-| `src/dualai/browser` | Python Playwright driver |
-| `src/dualai/api` | FastAPI `/run` |
-| `src/dualai/observability` | Python control/watch/cost helpers |
+| `internal/httpapi` | HTTP `POST /run` endpoint |
 
 ## Runtime Model
 
@@ -317,39 +277,40 @@ accidentally forcing external API-key mode over Claude Code login.
 
 ## Testing
 
-Go:
-
 ```bash
-go test ./...
-go run ./cmd/dualai doctor
+go test -race ./...                      # full unit + integration suite
+go run ./cmd/dualai doctor               # CLI smoke check
+
+# Opt-in real-network browser probe (loads a live GitHub page)
+go test -tags browser_external -run TestGitHubProbe ./internal/browser/
+
+# Cross-runtime wire compatibility (reverse direction; needs Python venv)
+uv run pytest tests/crossruntime/
 ```
 
-Python reference:
+Test coverage includes:
 
-```bash
-./tests/unit_test.sh
-```
-
-Full Python suite layers:
-
-```bash
-pytest -m "unit or api or e2e_mocked"
-pytest -m integration
-pytest -m e2e
-```
-
-Current Go test coverage includes:
-
-- protocol JSON message decoding
-- shell and filesystem tools
-- jail escape rejection
-- local planner/executor loop
-- backend separation in local loop and HTTP
-- cost cap abort
-- risky shell approval denial
-- browser `file://` fixture with `goto`, observation, `type`, `extract`
-- HTTP JSON and SSE responses
+- Protocol JSON message decoding
+- Cross-runtime golden snapshots: Go decodes Python-emitted bytes and
+  vice versa, every wire message type
+- Shell and filesystem tools
+- Jail escape rejection
+- Planner + executor split loop end-to-end (happy path, approval
+  approve/deny, executor fault, planner disconnect, every safety guard)
+- Local single-process loop
+- Backend separation in local loop and HTTP
+- Cost cap and approval denial
+- Browser fixture with all action verbs and every documented role
+- HTTP JSON and SSE wire contract (status, headers, frame format)
+- Validation parity (422 envelope matches the Python reference)
 - CLI helper behavior for git remote normalization and SSH aliases
+
+Regenerate cross-runtime goldens after a wire change:
+
+```bash
+UPDATE_GOLDENS=1 go test -run TestRegenerateGoGoldens ./internal/protocol/
+uv run python -m tests.crossruntime.generate_python_goldens
+```
 
 ## Build Artifacts and Ignore Rules
 
@@ -415,26 +376,30 @@ Status as of the Phase 0–4 migration work (see commit history for detail):
   `Accessibility.getFullAXTree` implementation under `internal/browser`
   if real workflows demand it.
 
-## Migration Rules
+## Migration Closure Status
 
-Until Python is removed:
+The original removal criteria, with current status:
 
-- Keep JSON field names compatible.
-- Keep CLI command names and flags compatible where practical.
-- Keep watch event names compatible.
-- Keep safety guard reason strings stable: `timeout`, `max_steps`,
+1. ✅ `go test -race ./...` passes.
+2. ✅ Go CLI smoke tests pass for `run`, `planner`, `executor`, `watch`,
+   `doctor`, and `serve` (`cmd/dualai/main_test.go`).
+3. ✅ Go HTTP JSON and SSE tests pass
+   (`internal/httpapi/server_test.go`, `contract_test.go`).
+4. ✅ Go browser fixture and the GitHub UI probe pass
+   (`internal/browser/coverage_test.go` + `github_probe_test.go`).
+5. ✅ Cross-runtime wire-compatibility goldens pass both directions
+   (`internal/protocol/crossruntime_test.go`,
+   `tests/crossruntime/test_python_accepts_go_goldens.py`).
+6. ✅ README documents the Go install path; Python install steps
+   removed.
+
+Wire-stability invariants (preserved across the migration; will continue
+to hold after Python deletion since the Go side is now the source of
+truth):
+
+- JSON field names on the wire stay as currently emitted.
+- CLI command names and flags stay as currently advertised.
+- Watch event type strings stay as currently emitted.
+- Safety guard reason strings stay stable: `timeout`, `max_steps`,
   `cost_cap`, `error_loop`, `action_loop`, `executor_fault`.
-- Do not delete Python modules just because Go has an equivalent.
-- Prefer adding Go tests before deleting Python coverage.
-
-Python removal is allowed only after:
-
-1. `go test ./...` passes.
-2. Go CLI smoke tests pass for `run`, `planner`, `executor`, `watch`,
-   `doctor`, and `serve`.
-3. Go HTTP JSON and SSE tests pass.
-4. Go browser fixture and at least one realistic browser workflow pass.
-5. Cross-runtime compatibility tests pass or the team explicitly decides
-   compatibility is no longer needed.
-6. README no longer depends on Python install steps for normal usage.
 
