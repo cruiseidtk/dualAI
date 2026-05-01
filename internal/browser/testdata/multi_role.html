@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head><title>Multi-Role Fixture</title></head>
+<body>
+  <a id="docs" href="https://example.com/docs">Docs</a>
+  <button id="save" aria-label="Save">Save</button>
+
+  <input id="title" type="text" aria-label="Title">
+  <input id="search" type="search" aria-label="Search">
+
+  <select id="lang" aria-label="Language">
+    <option value="en">English</option>
+    <option value="ja">Japanese</option>
+  </select>
+
+  <input id="agree" type="checkbox" aria-label="Agree">
+  <input id="opt-a" type="radio" name="opt" aria-label="Option A">
+  <input id="opt-b" type="radio" name="opt" aria-label="Option B">
+
+  <div role="switch" id="dark" aria-label="Dark mode">Off</div>
+  <div role="menuitem" id="menu" aria-label="Open menu">Menu</div>
+  <div role="tab" id="tab1" aria-label="First tab">Tab 1</div>
+
+  <div id="status">idle</div>
+
+  <button id="appear-btn" onclick="setTimeout(() => { const d = document.createElement('div'); d.id='appeared'; d.textContent='visible'; document.body.appendChild(d); }, 200)">Trigger</button>
+
+  <div style="height: 2000px; background: linear-gradient(#fff,#000)">tall</div>
+</body>
+</html>

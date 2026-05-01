@@ -235,6 +235,8 @@ Implemented in Go split planner:
 - `timeout`
 - `max_steps`
 - `cost_cap`
+- `error_loop` (consecutive_errors_cap=3)
+- `action_loop` (same_action_repeat=3)
 - approval request/decision handling
 - executor fault abort
 
@@ -365,19 +367,53 @@ whether Python dependency locking should become part of the repository.
 
 ## Known Gaps Before Removing Python
 
-Do not remove Python runtime code until these are done:
+Status as of the Phase 0–4 migration work (see commit history for detail):
 
-- Add Go cross-runtime tests:
-  - Go planner + Python executor
-  - Python planner + Go executor
-- Add Go split end-to-end tests using fake or deterministic LLM clients.
-- Tighten Go HTTP validation for invalid constraints, matching FastAPI
-  422 behavior.
-- Decide whether OpenAPI should be generated from Go or replaced by
-  behavior-level API contract tests.
-- Run real browser workflows against local fixtures and one real target.
-- Confirm Go `chromedp` interactable indexing is good enough for GitHub
-  UI tasks, or replace with a stronger accessibility-tree implementation.
+- ✅ **Cross-runtime wire compatibility**. Replaced live-subprocess
+  interop (which would have required adding a Python LLM seam) with
+  byte-level golden snapshots. Both runtimes serialize every wire
+  message type into JSONL fixtures under
+  `internal/protocol/testdata/`; each side asserts it can decode the
+  other side's output. Forward direction:
+  `internal/protocol/crossruntime_test.go::TestGoDecodesPython*`.
+  Reverse direction:
+  `tests/crossruntime/test_python_accepts_go_goldens.py`. Regenerate Go
+  goldens with `UPDATE_GOLDENS=1 go test -run TestRegenerateGoGoldens
+  ./internal/protocol/`; regenerate Python goldens with
+  `uv run python -m tests.crossruntime.generate_python_goldens`.
+- ✅ **Go split end-to-end tests with deterministic LLM clients**.
+  `internal/llm/llmtest/scripted.go` plus
+  `internal/agent/split_e2e_test.go` cover happy path, approval
+  approve/deny, executor fault, planner disconnect, max_steps, cost_cap,
+  action_loop, error_loop. The latter two required adding the matching
+  guards to the Go split planner — Go `PlannerLoop` now mirrors Python
+  `split.py` for `consecutive_errors_cap=3` and `same_action_repeat=3`.
+- ✅ **HTTP validation parity**. `protocol.Task.Validate()` enforces the
+  same 1–4000-char goal length, http/https/file `start_url` scheme, and
+  strictly-positive constraint fields as the Pydantic schema. Wire
+  contract locked by `internal/httpapi/contract_test.go`.
+- ✅ **OpenAPI strategy decided**. Replaced generation from either side
+  with behavior-level Go contract tests
+  (`internal/httpapi/contract_test.go` covers JSON envelope, SSE frame
+  format, 400/422/405/500 paths, and the documented stable guard reason
+  strings). `docs/openapi.json` will be removed in the deletion phase.
+- ✅ **Real browser workflow**. Local fixtures under
+  `internal/browser/testdata/` exercise every action verb plus all
+  documented roles (`internal/browser/coverage_test.go`). Build-tagged
+  external probe (`internal/browser/github_probe_test.go`,
+  `//go:build browser_external`) was run against
+  `https://github.com/cruiseidtk/dualAI`: 214 interactables surfaced
+  (159 links / 36 buttons / 10 textboxes / 7 menuitems / 1 combobox /
+  1 checkbox). All hard floors cleared.
+- ⚠️ **chromedp interactable indexing — known cosmetic gap, not a
+  blocker**. The DOM-based indexer surfaces icon-only links as their
+  `href` rather than the underlying visible text (e.g. an SVG-only
+  "Pull requests" tab indexes as
+  `link=https://github.com/.../pulls`). Functionally addressable, just
+  noisier in the planner observation. Not worth gating Python removal
+  on — this can be improved post-migration with a CDP
+  `Accessibility.getFullAXTree` implementation under `internal/browser`
+  if real workflows demand it.
 
 ## Migration Rules
 

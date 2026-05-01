@@ -1,0 +1,7 @@
+{"type":"start","goal":"summarise README.md","start_url":"https://example.com"}
+{"type":"start","goal":"pure-shell task","start_url":null}
+{"type":"next_goal","step":0,"next_goal":"open the issues page"}
+{"type":"approval_decision","step":2,"approved":true,"reason":""}
+{"type":"approval_decision","step":2,"approved":false,"reason":"denied by user"}
+{"type":"end","status":"done","reason":"","result":{"issue_url":null,"summary":"all good","artifact":null}}
+{"type":"end","status":"aborted","reason":"max_steps","result":null}

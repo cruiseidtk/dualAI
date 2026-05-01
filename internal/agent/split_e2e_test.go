@@ -302,6 +302,71 @@ func TestSplitCostCap(t *testing.T) {
 	}
 }
 
+func TestSplitActionLoop(t *testing.T) {
+	// Three identical, failing actions in a row trip the action_loop guard.
+	// read_file on a missing path is a deterministic failure.
+	plannerLLM := &llmtest.Scripted{
+		PlannerDecisions: []protocol.PlannerDecision{
+			{Thought: "try again", NextGoal: "read"},
+			{Thought: "try again", NextGoal: "read"},
+			{Thought: "try again", NextGoal: "read"},
+		},
+	}
+	executorLLM := &llmtest.Scripted{
+		ExecutorActions: []protocol.Action{
+			{Action: "read_file", Path: "missing-file-1234.txt"},
+			{Action: "read_file", Path: "missing-file-1234.txt"},
+			{Action: "read_file", Path: "missing-file-1234.txt"},
+		},
+	}
+	task := protocol.Task{
+		Goal: "test",
+		Constraints: protocol.Constraints{
+			MaxSteps: 10, MaxCostUSD: 0.5, TimeoutSec: 10,
+		},
+	}
+	out := runSplit(t, task, plannerLLM, executorLLM, nil)
+	if out.plannerResult.Status != "aborted" {
+		t.Fatalf("status=%q", out.plannerResult.Status)
+	}
+	// Either action_loop or error_loop is acceptable per the Python
+	// reference: both guards count the same failures, and whichever
+	// triggers first wins. Python typically hits action_loop because the
+	// signature check fires before the per-result error counter increments.
+	if r := out.plannerResult.Reason; r != "action_loop" && r != "error_loop" {
+		t.Fatalf("reason=%q (want action_loop or error_loop)", r)
+	}
+}
+
+func TestSplitErrorLoop(t *testing.T) {
+	// Three DIFFERENT failing actions: action_loop won't fire (signatures
+	// differ) but consecutive_errors hits the cap -> error_loop.
+	plannerLLM := &llmtest.Scripted{
+		PlannerDecisions: []protocol.PlannerDecision{
+			{Thought: "a", NextGoal: "a"},
+			{Thought: "b", NextGoal: "b"},
+			{Thought: "c", NextGoal: "c"},
+		},
+	}
+	executorLLM := &llmtest.Scripted{
+		ExecutorActions: []protocol.Action{
+			{Action: "read_file", Path: "missing-a.txt"},
+			{Action: "read_file", Path: "missing-b.txt"},
+			{Action: "read_file", Path: "missing-c.txt"},
+		},
+	}
+	task := protocol.Task{
+		Goal: "test",
+		Constraints: protocol.Constraints{
+			MaxSteps: 10, MaxCostUSD: 0.5, TimeoutSec: 10,
+		},
+	}
+	out := runSplit(t, task, plannerLLM, executorLLM, nil)
+	if out.plannerResult.Status != "aborted" || out.plannerResult.Reason != "error_loop" {
+		t.Fatalf("status=%q reason=%q", out.plannerResult.Status, out.plannerResult.Reason)
+	}
+}
+
 func TestSplitPlannerDisconnect(t *testing.T) {
 	// Don't run a real PlannerLoop. Manually drive the planner side just
 	// far enough to receive the initial step_report, then close the client.

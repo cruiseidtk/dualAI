@@ -3,6 +3,7 @@ package agent
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -12,6 +13,20 @@ import (
 	"github.com/cruiseidtk/dualai/internal/llm"
 	"github.com/cruiseidtk/dualai/internal/protocol"
 )
+
+// Split-mode guard limits. Mirror the defaults in
+// src/dualai/agents/split.py (consecutive_errors_cap, same_action_repeat).
+const (
+	splitConsecutiveErrorsCap = 3
+	splitSameActionRepeat     = 3
+)
+
+// executorFaultError signals that the executor reported a fault. It is
+// typed so the planner loop can distinguish it from a genuine disconnect
+// when deciding between "executor_fault" and "error_loop" termination.
+type executorFaultError struct{ inner string }
+
+func (e executorFaultError) Error() string { return "executor_fault: " + e.inner }
 
 type PlannerLoop struct {
 	Task   protocol.Task
@@ -42,6 +57,9 @@ func (l PlannerLoop) Run(ctx context.Context) protocol.RunResult {
 	step := 0
 	start := time.Now()
 	costs := newCostTracker(task.Constraints.MaxCostUSD)
+	consecutiveErrors := 0
+	recentSigs := []string{}
+	recentOKs := []bool{}
 
 	for {
 		if time.Since(start) > time.Duration(task.Constraints.TimeoutSec)*time.Second {
@@ -76,6 +94,16 @@ func (l PlannerLoop) Run(ctx context.Context) protocol.RunResult {
 		}
 		report, err := l.recvUntilReport()
 		if err != nil {
+			var fault executorFaultError
+			if errors.As(err, &fault) {
+				consecutiveErrors++
+				l.publish(map[string]any{"type": "action_result", "step": step + 1, "ok": false, "error": fault.inner})
+				if consecutiveErrors >= splitConsecutiveErrorsCap {
+					return l.terminate("error_loop", step, observation)
+				}
+				return l.terminate("executor_fault", step, observation)
+			}
+			// Genuine disconnect: don't try to send End on a dead pipe.
 			return protocol.RunResult{Status: "aborted", Reason: err.Error(), Steps: step, FinalObservation: &observation}
 		}
 		if report.ExecutorTokensIn != nil && report.ExecutorModel != nil {
@@ -95,9 +123,30 @@ func (l PlannerLoop) Run(ctx context.Context) protocol.RunResult {
 		observation = report.Observation
 		if report.Action != nil {
 			l.publish(map[string]any{"type": "executor", "step": step - 1, "action": toMap(*report.Action)})
+			recentSigs = append(recentSigs, actionSignature(*report.Action))
+			ok := true
+			if report.ActionResult != nil {
+				ok = report.ActionResult.OK
+			}
+			recentOKs = append(recentOKs, ok)
+			if len(recentSigs) > splitSameActionRepeat {
+				recentSigs = recentSigs[1:]
+				recentOKs = recentOKs[1:]
+			}
+			if actionLoop(recentSigs, recentOKs, splitSameActionRepeat) {
+				return l.terminate("action_loop", step, observation)
+			}
 		}
 		if report.ActionResult != nil {
 			l.publish(actionResultEvent(step-1, *report.ActionResult))
+			if report.ActionResult.OK {
+				consecutiveErrors = 0
+			} else {
+				consecutiveErrors++
+				if consecutiveErrors >= splitConsecutiveErrorsCap {
+					return l.terminate("error_loop", step, observation)
+				}
+			}
 		}
 	}
 }
@@ -112,7 +161,7 @@ func (l PlannerLoop) recvUntilReport() (protocol.StepReport, error) {
 		case control.StepReportMessage:
 			return protocol.StepReport(typed), nil
 		case control.ExecutorFaultMessage:
-			return protocol.StepReport{}, fmt.Errorf("executor_fault: %s", protocol.ExecutorFault(typed).Error)
+			return protocol.StepReport{}, executorFaultError{inner: protocol.ExecutorFault(typed).Error}
 		case control.ApprovalRequestMessage:
 			req := protocol.ApprovalRequest(typed)
 			l.publish(map[string]any{"type": "approval_request", "step": req.Step, "action": toMap(req.Action), "reason": req.Reason})
