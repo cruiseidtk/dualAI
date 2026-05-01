@@ -21,11 +21,12 @@ The runtime lives under `cmd/dualai` (entry point) and `internal/*`
 - HTTP `POST /run` with JSON and SSE modes
 - Cost cap, max steps, timeout, error loop, and action loop guards
 
-> **Migration note.** A Python reference implementation lives under
-> `src/dualai/` pending deletion. Wire compatibility with that reference
-> is locked by the cross-runtime golden tests described below; the
-> Python tree is no longer required for normal use and can be removed
-> without losing parity.
+The Python reference runtime that originally lived under `src/dualai/`
+was removed once the Go runtime reached parity (see commit history).
+Historical Pydantic-emitted wire goldens are still committed under
+`internal/protocol/testdata/python_*.jsonl` and validated by the same
+JSON Schema as the Go-emitted goldens, so any future wire-shape change
+that drifts from the historical Pydantic vocabulary fails loudly.
 
 ## Entry Points
 
@@ -283,16 +284,14 @@ go run ./cmd/dualai doctor               # CLI smoke check
 
 # Opt-in real-network browser probe (loads a live GitHub page)
 go test -tags browser_external -run TestGitHubProbe ./internal/browser/
-
-# Cross-runtime wire compatibility (reverse direction; needs Python venv)
-uv run pytest tests/crossruntime/
 ```
 
 Test coverage includes:
 
 - Protocol JSON message decoding
-- Cross-runtime golden snapshots: Go decodes Python-emitted bytes and
-  vice versa, every wire message type
+- JSON Schema (`internal/protocol/schemas/wire.json`) validates every
+  wire message against the documented spec, exercised against both
+  Go-emitted and historical Pydantic-emitted golden bytes
 - Shell and filesystem tools
 - Jail escape rejection
 - Planner + executor split loop end-to-end (happy path, approval
@@ -305,12 +304,15 @@ Test coverage includes:
 - Validation parity (422 envelope matches the Python reference)
 - CLI helper behavior for git remote normalization and SSH aliases
 
-Regenerate cross-runtime goldens after a wire change:
+Regenerate Go-side wire goldens after a deliberate wire change:
 
 ```bash
 UPDATE_GOLDENS=1 go test -run TestRegenerateGoGoldens ./internal/protocol/
-uv run python -m tests.crossruntime.generate_python_goldens
 ```
+
+Then update `internal/protocol/schemas/wire.json` in the same commit
+and re-run the full `go test ./internal/protocol/...` to confirm the
+schema still validates the new bytes.
 
 ## Build Artifacts and Ignore Rules
 
@@ -319,83 +321,19 @@ Ignored artifacts:
 - `dist/`
 - `build/`
 - root `/dualai` binary
-- Python caches and test artifacts
 
-Do not commit generated binaries or PyInstaller work files.
+Do not commit generated binaries.
 
-`uv.lock` is currently untracked in the worktree. Decide separately
-whether Python dependency locking should become part of the repository.
+## Migration History
 
-## Known Gaps Before Removing Python
+The runtime began as a Python (FastAPI + Playwright) implementation
+under `src/dualai/`. A Go rewrite landed in stages, then the Python
+tree was deleted once parity tests proved equivalence. The pre-deletion
+snapshot is preserved as the git tag `last-with-python` for
+archaeological reference.
 
-Status as of the Phase 0–4 migration work (see commit history for detail):
-
-- ✅ **Cross-runtime wire compatibility**. Replaced live-subprocess
-  interop (which would have required adding a Python LLM seam) with
-  byte-level golden snapshots. Both runtimes serialize every wire
-  message type into JSONL fixtures under
-  `internal/protocol/testdata/`; each side asserts it can decode the
-  other side's output. Forward direction:
-  `internal/protocol/crossruntime_test.go::TestGoDecodesPython*`.
-  Reverse direction:
-  `tests/crossruntime/test_python_accepts_go_goldens.py`. Regenerate Go
-  goldens with `UPDATE_GOLDENS=1 go test -run TestRegenerateGoGoldens
-  ./internal/protocol/`; regenerate Python goldens with
-  `uv run python -m tests.crossruntime.generate_python_goldens`.
-- ✅ **Go split end-to-end tests with deterministic LLM clients**.
-  `internal/llm/llmtest/scripted.go` plus
-  `internal/agent/split_e2e_test.go` cover happy path, approval
-  approve/deny, executor fault, planner disconnect, max_steps, cost_cap,
-  action_loop, error_loop. The latter two required adding the matching
-  guards to the Go split planner — Go `PlannerLoop` now mirrors Python
-  `split.py` for `consecutive_errors_cap=3` and `same_action_repeat=3`.
-- ✅ **HTTP validation parity**. `protocol.Task.Validate()` enforces the
-  same 1–4000-char goal length, http/https/file `start_url` scheme, and
-  strictly-positive constraint fields as the Pydantic schema. Wire
-  contract locked by `internal/httpapi/contract_test.go`.
-- ✅ **OpenAPI strategy decided**. Replaced generation from either side
-  with behavior-level Go contract tests
-  (`internal/httpapi/contract_test.go` covers JSON envelope, SSE frame
-  format, 400/422/405/500 paths, and the documented stable guard reason
-  strings). `docs/openapi.json` will be removed in the deletion phase.
-- ✅ **Real browser workflow**. Local fixtures under
-  `internal/browser/testdata/` exercise every action verb plus all
-  documented roles (`internal/browser/coverage_test.go`). Build-tagged
-  external probe (`internal/browser/github_probe_test.go`,
-  `//go:build browser_external`) was run against
-  `https://github.com/cruiseidtk/dualAI`: 214 interactables surfaced
-  (159 links / 36 buttons / 10 textboxes / 7 menuitems / 1 combobox /
-  1 checkbox). All hard floors cleared.
-- ⚠️ **chromedp interactable indexing — known cosmetic gap, not a
-  blocker**. The DOM-based indexer surfaces icon-only links as their
-  `href` rather than the underlying visible text (e.g. an SVG-only
-  "Pull requests" tab indexes as
-  `link=https://github.com/.../pulls`). Functionally addressable, just
-  noisier in the planner observation. Not worth gating Python removal
-  on — this can be improved post-migration with a CDP
-  `Accessibility.getFullAXTree` implementation under `internal/browser`
-  if real workflows demand it.
-
-## Migration Closure Status
-
-The original removal criteria, with current status:
-
-1. ✅ `go test -race ./...` passes.
-2. ✅ Go CLI smoke tests pass for `run`, `planner`, `executor`, `watch`,
-   `doctor`, and `serve` (`cmd/dualai/main_test.go`).
-3. ✅ Go HTTP JSON and SSE tests pass
-   (`internal/httpapi/server_test.go`, `contract_test.go`).
-4. ✅ Go browser fixture and the GitHub UI probe pass
-   (`internal/browser/coverage_test.go` + `github_probe_test.go`).
-5. ✅ Cross-runtime wire-compatibility goldens pass both directions
-   (`internal/protocol/crossruntime_test.go`,
-   `tests/crossruntime/test_python_accepts_go_goldens.py`).
-6. ✅ README documents the Go install path; Python install steps
-   removed.
-
-Wire-stability invariants (preserved across the migration; will continue
-to hold after Python deletion since the Go side is now the source of
-truth):
+Wire-stability invariants kept by the Go runtime, originally established
+to bridge the migration and now permanent:
 
 - JSON field names on the wire stay as currently emitted.
 - CLI command names and flags stay as currently advertised.

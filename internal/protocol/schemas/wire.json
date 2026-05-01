@@ -1,0 +1,348 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dualai/wire.json",
+  "title": "dualAI wire protocol",
+  "description": "JSON Schema for every wire message that flows between the dualAI planner and executor processes. Authored to match the historical Pydantic schema (src/dualai/schemas, deleted in the Python removal phase). Future wire changes must update this spec; the cross-runtime golden tests assert every emitted byte conforms.",
+
+  "$defs": {
+    "WtermErrorType": {
+      "type": "string",
+      "enum": [
+        "timeout",
+        "selector_not_found",
+        "navigation_failed",
+        "element_not_interactable",
+        "auth_required",
+        "rate_limited",
+        "unknown"
+      ]
+    },
+    "WtermError": {
+      "type": "object",
+      "properties": {
+        "type": { "$ref": "#/$defs/WtermErrorType" },
+        "message": { "type": "string", "maxLength": 4000 },
+        "recoverable": { "type": "boolean" }
+      },
+      "required": ["type", "message", "recoverable"]
+    },
+    "Interactable": {
+      "type": "object",
+      "properties": {
+        "index": { "type": "integer", "minimum": 0 },
+        "role": { "type": "string" },
+        "name": { "type": "string", "maxLength": 512 },
+        "value": { "type": ["string", "null"], "maxLength": 2048 }
+      },
+      "required": ["index", "role", "name"]
+    },
+    "ToolOutput": {
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 64 },
+        "ok": { "type": "boolean" },
+        "text": { "type": "string", "maxLength": 2048 },
+        "error": { "type": ["string", "null"], "maxLength": 1024 },
+        "truncated": { "type": "boolean" }
+      },
+      "required": ["action", "ok", "text", "truncated"]
+    },
+    "Observation": {
+      "type": "object",
+      "properties": {
+        "step": { "type": "integer", "minimum": 0 },
+        "url": { "type": "string" },
+        "title": { "type": "string" },
+        "aria_snapshot": { "type": "string" },
+        "interactables": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Interactable" }
+        },
+        "errors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/WtermError" }
+        },
+        "tool_outputs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ToolOutput" }
+        },
+        "last_action_result": {
+          "anyOf": [
+            { "$ref": "#/$defs/ActionResult" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "required": [
+        "step",
+        "url",
+        "title",
+        "aria_snapshot",
+        "interactables",
+        "errors",
+        "tool_outputs"
+      ]
+    },
+    "ActionResult": {
+      "type": "object",
+      "properties": {
+        "ok": { "type": "boolean" },
+        "action": { "type": "string" },
+        "error": { "type": ["string", "null"] },
+        "extracted_value": { "type": ["string", "null"] },
+        "text": { "type": ["string", "null"] },
+        "exit_code": { "type": ["integer", "null"] },
+        "truncated": { "type": "boolean" }
+      },
+      "required": ["ok", "action", "truncated"]
+    },
+
+    "Action": {
+      "oneOf": [
+        { "$ref": "#/$defs/Goto" },
+        { "$ref": "#/$defs/Click" },
+        { "$ref": "#/$defs/TypeText" },
+        { "$ref": "#/$defs/Wait" },
+        { "$ref": "#/$defs/Scroll" },
+        { "$ref": "#/$defs/Extract" },
+        { "$ref": "#/$defs/Bash" },
+        { "$ref": "#/$defs/ReadFile" },
+        { "$ref": "#/$defs/WriteFile" },
+        { "$ref": "#/$defs/EditFile" },
+        { "$ref": "#/$defs/ListDir" },
+        { "$ref": "#/$defs/Noop" }
+      ]
+    },
+    "BrowserURL": {
+      "type": "string",
+      "pattern": "^(?i)(https?://|file://)"
+    },
+    "Goto": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "goto" },
+        "url": { "$ref": "#/$defs/BrowserURL" }
+      },
+      "required": ["action", "url"]
+    },
+    "Click": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "click" },
+        "index": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["action", "index"]
+    },
+    "TypeText": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "type" },
+        "index": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" },
+        "press_enter": { "type": "boolean" }
+      },
+      "required": ["action", "index", "text"]
+    },
+    "Wait": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "wait" },
+        "for": { "enum": ["load", "selector"] },
+        "value": { "type": ["string", "null"] },
+        "timeout_ms": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["action"]
+    },
+    "Scroll": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "scroll" },
+        "direction": { "enum": ["up", "down"] },
+        "amount": { "type": "integer" }
+      },
+      "required": ["action"]
+    },
+    "Extract": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "extract" },
+        "index": { "type": "integer", "minimum": 0 },
+        "attr": { "type": "string" }
+      },
+      "required": ["action", "index"]
+    },
+    "Bash": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "bash" },
+        "command": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "timeout_sec": { "type": "integer", "minimum": 1, "maximum": 600 }
+      },
+      "required": ["action", "command"]
+    },
+    "ReadFile": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "read_file" },
+        "path": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "limit": { "type": ["integer", "null"], "minimum": 1, "maximum": 10000 }
+      },
+      "required": ["action", "path"]
+    },
+    "WriteFile": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "write_file" },
+        "path": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "content": { "type": "string", "maxLength": 2000000 }
+      },
+      "required": ["action", "path", "content"]
+    },
+    "EditFile": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "edit_file" },
+        "path": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "old_string": { "type": "string", "minLength": 1, "maxLength": 200000 },
+        "new_string": { "type": "string", "maxLength": 200000 },
+        "replace_all": { "type": "boolean" }
+      },
+      "required": ["action", "path", "old_string", "new_string"]
+    },
+    "ListDir": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "list_dir" },
+        "path": { "type": "string", "minLength": 1, "maxLength": 4000 }
+      },
+      "required": ["action"]
+    },
+    "Noop": {
+      "type": "object",
+      "properties": {
+        "action": { "const": "noop" },
+        "reason": { "type": "string" }
+      },
+      "required": ["action"]
+    },
+
+    "PlannerResult": {
+      "type": "object",
+      "properties": {
+        "issue_url": { "type": ["string", "null"] },
+        "summary": { "type": ["string", "null"] },
+        "artifact": { "type": ["string", "null"] }
+      }
+    },
+
+    "Start": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "start" },
+        "goal": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "start_url": {
+          "anyOf": [
+            { "$ref": "#/$defs/BrowserURL" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "required": ["type", "goal"]
+    },
+    "NextGoal": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "next_goal" },
+        "step": { "type": "integer", "minimum": 0 },
+        "next_goal": { "type": "string", "minLength": 1 }
+      },
+      "required": ["type", "step", "next_goal"]
+    },
+    "ApprovalDecision": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "approval_decision" },
+        "step": { "type": "integer", "minimum": 0 },
+        "approved": { "type": "boolean" },
+        "reason": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["type", "step", "approved"]
+    },
+    "End": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "end" },
+        "status": { "enum": ["done", "aborted"] },
+        "reason": { "type": "string" },
+        "result": {
+          "anyOf": [
+            { "$ref": "#/$defs/PlannerResult" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "required": ["type", "status"]
+    },
+
+    "StepReport": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "step_report" },
+        "step": { "type": "integer", "minimum": 0 },
+        "observation": { "$ref": "#/$defs/Observation" },
+        "action": {
+          "anyOf": [
+            { "$ref": "#/$defs/Action" },
+            { "type": "null" }
+          ]
+        },
+        "action_result": {
+          "anyOf": [
+            { "$ref": "#/$defs/ActionResult" },
+            { "type": "null" }
+          ]
+        },
+        "executor_tokens_in": { "type": ["integer", "null"], "minimum": 0 },
+        "executor_tokens_out": { "type": ["integer", "null"], "minimum": 0 },
+        "executor_model": { "type": ["string", "null"] }
+      },
+      "required": ["type", "step", "observation"]
+    },
+    "ApprovalRequest": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "approval_request" },
+        "step": { "type": "integer", "minimum": 0 },
+        "action": { "$ref": "#/$defs/Action" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      },
+      "required": ["type", "step", "action", "reason"]
+    },
+    "ExecutorFault": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "executor_fault" },
+        "step": { "type": "integer", "minimum": 0 },
+        "error": { "type": "string", "maxLength": 4000 }
+      },
+      "required": ["type", "step", "error"]
+    },
+
+    "PlannerMessage": {
+      "oneOf": [
+        { "$ref": "#/$defs/Start" },
+        { "$ref": "#/$defs/NextGoal" },
+        { "$ref": "#/$defs/ApprovalDecision" },
+        { "$ref": "#/$defs/End" }
+      ]
+    },
+    "ExecutorMessage": {
+      "oneOf": [
+        { "$ref": "#/$defs/StepReport" },
+        { "$ref": "#/$defs/ApprovalRequest" },
+        { "$ref": "#/$defs/ExecutorFault" }
+      ]
+    }
+  }
+}

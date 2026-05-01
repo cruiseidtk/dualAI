@@ -1,17 +1,6 @@
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-playwright-report/
-test-results/
-.coverage
-htmlcov/
 dist/
 build/
 /dualai
-*.egg-info/
 .env
 storage_state.json
 traces/

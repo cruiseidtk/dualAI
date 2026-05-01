@@ -151,10 +151,10 @@ Five-layer stack:
    role/name index plus a tool-output ring for shell/filesystem.
 
 The CLI splits Planner and Executor into two processes that talk over
-loopback TCP using a JSON-line protocol defined in
-`internal/protocol`. Wire compatibility with the previous Python
-reference is locked by golden-snapshot tests under
-`internal/protocol/testdata/` and `tests/crossruntime/`.
+loopback TCP using a JSON-line protocol defined in `internal/protocol`.
+The wire shape is locked by an authored JSON Schema
+(`internal/protocol/schemas/wire.json`) and exercised against committed
+golden bytes under `internal/protocol/testdata/`.
 
 ```
 ┌──────────────┐  next_goal   ┌────────────────────────────────────┐
