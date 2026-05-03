@@ -161,6 +161,7 @@ func (c CLIClient) Preflight(_ context.Context) error {
 func (c CLIClient) CompleteExecutor(ctx context.Context, nextGoal string, obs protocol.Observation) (protocol.Action, Usage, error) {
 	prompt := buildPrompt(executorSystem(), executorUser(nextGoal, obs), executorSchemaJSON)
 	var lastErr error
+	var lastText string
 	for range 2 {
 		raw, err := c.invoke(ctx, prompt)
 		if err != nil {
@@ -176,13 +177,15 @@ func (c CLIClient) CompleteExecutor(ctx context.Context, nextGoal string, obs pr
 			}, nil
 		}
 		lastErr = err
+		lastText = text
 	}
-	return protocol.Action{}, Usage{}, fmt.Errorf("%s CLI failed to produce valid JSON after 2 attempts: %w", c.Model, lastErr)
+	return protocol.Action{}, Usage{}, fmt.Errorf("%s CLI failed to produce valid JSON after 2 attempts: %w | last response: %s", c.Model, lastErr, snippet(lastText))
 }
 
 func (c CLIClient) CompletePlanner(ctx context.Context, goal string, obs protocol.Observation) (protocol.PlannerDecision, Usage, error) {
 	prompt := buildPrompt(plannerSystem(), plannerUser(goal, obs), plannerSchemaJSON)
 	var lastErr error
+	var lastText string
 	for range 2 {
 		raw, err := c.invoke(ctx, prompt)
 		if err != nil {
@@ -198,8 +201,18 @@ func (c CLIClient) CompletePlanner(ctx context.Context, goal string, obs protoco
 			}, nil
 		}
 		lastErr = err
+		lastText = text
 	}
-	return protocol.PlannerDecision{}, Usage{}, fmt.Errorf("%s CLI failed to produce valid planner JSON after 2 attempts: %w", c.Model, lastErr)
+	return protocol.PlannerDecision{}, Usage{}, fmt.Errorf("%s CLI failed to produce valid planner JSON after 2 attempts: %w | last response: %s", c.Model, lastErr, snippet(lastText))
+}
+
+func snippet(s string) string {
+	s = strings.TrimSpace(s)
+	const max = 400
+	if len(s) > max {
+		return s[:max] + "...(truncated)"
+	}
+	return s
 }
 
 func (c CLIClient) invoke(ctx context.Context, prompt string) (string, error) {

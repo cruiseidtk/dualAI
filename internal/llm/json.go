@@ -113,7 +113,7 @@ const plannerSchemaJSON = `{
   "type": "object",
   "properties": {
     "thought": {"type": "string"},
-    "next_goal": {"type": "string"},
+    "next_goal": {"type": "string", "description": "Required. Non-empty natural-language step for the Executor when done=false. Use empty string when done=true."},
     "done": {"type": "boolean"},
     "result": {
       "type": "object",
@@ -124,5 +124,5 @@ const plannerSchemaJSON = `{
       }
     }
   },
-  "required": ["thought", "done"]
+  "required": ["thought", "next_goal", "done"]
 }`
