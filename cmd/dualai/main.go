@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -86,6 +87,9 @@ func runSingle(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureDotEnv(workdir); err != nil {
+		return err
+	}
 	plannerClient, err := llm.NewForRole("planner", *plannerBackend)
 	if err != nil {
 		return err
@@ -129,6 +133,9 @@ func runExecutor(args []string) error {
 	}
 	absWorkdir, err := resolveWorkdir(*workdirFlag)
 	if err != nil {
+		return err
+	}
+	if err := ensureDotEnv(absWorkdir); err != nil {
 		return err
 	}
 	client, err := llm.New(*backend)
@@ -180,6 +187,7 @@ func runPlanner(args []string) error {
 	noURL := fs.Bool("no-url", false, "skip git-remote URL derivation")
 	backendFlag := fs.String("planner", "", "planner backend")
 	controlPort := fs.Int("control-port", 0, "executor control port")
+	workdirFlag := fs.String("workdir", "", "directory containing .env (planner does no FS work; this only locates config)")
 	skipPreflight := fs.Bool("skip-preflight", false, "skip startup backend availability check")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -190,6 +198,13 @@ func runPlanner(args []string) error {
 	}
 	startURL, err := resolveURL(*noURL)
 	if err != nil {
+		return err
+	}
+	workdir, err := resolveWorkdir(*workdirFlag)
+	if err != nil {
+		return err
+	}
+	if err := ensureDotEnv(workdir); err != nil {
 		return err
 	}
 	port := *controlPort
@@ -276,6 +291,9 @@ func runServe(args []string) error {
 	}
 	workdir, err := resolveWorkdir(*workdirFlag)
 	if err != nil {
+		return err
+	}
+	if err := ensureDotEnv(workdir); err != nil {
 		return err
 	}
 	if !*skipPreflight {
@@ -467,6 +485,123 @@ func resolveSSHAlias(host string) string {
 		}
 	}
 	return host
+}
+
+// ensureDotEnv loads <workdir>/.env if present. When missing and stdin is
+// a TTY it prompts the operator interactively, writes the file, and loads
+// it. When missing on a non-TTY (CI / pipe) it writes a commented template
+// and returns an error so the caller can stop with a clear message.
+func ensureDotEnv(workdir string) error {
+	return ensureDotEnvWith(workdir, os.Stdin, os.Stderr, stdinIsTTY())
+}
+
+func ensureDotEnvWith(workdir string, in io.Reader, out io.Writer, interactive bool) error {
+	path := filepath.Join(workdir, ".env")
+	if _, err := os.Stat(path); err == nil {
+		loadDotEnv(path)
+		return nil
+	}
+	if !interactive {
+		if err := os.WriteFile(path, []byte(dotEnvTemplate), 0o644); err != nil {
+			return err
+		}
+		return fmt.Errorf("no .env in %s; wrote template — edit it and re-run", workdir)
+	}
+	fmt.Fprintf(out, "dualai: no .env in %s — let's create one.\n", workdir)
+	values, err := promptDotEnvValues(in, out)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, []byte(renderDotEnv(values)), 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "[env] wrote %s, continuing...\n", path)
+	loadDotEnv(path)
+	return nil
+}
+
+type dotEnvValues struct {
+	Planner  string
+	Executor string
+	APIKey   string
+}
+
+func promptDotEnvValues(in io.Reader, out io.Writer) (dotEnvValues, error) {
+	reader := bufio.NewReader(in)
+	valid := map[string]bool{"api": true, "claude": true, "codex": true, "gemini": true}
+	planner, err := promptChoice(reader, out, "planner backend [api/claude/codex/gemini]", "claude", valid)
+	if err != nil {
+		return dotEnvValues{}, err
+	}
+	executor, err := promptChoice(reader, out, "executor backend [api/claude/codex/gemini]", "claude", valid)
+	if err != nil {
+		return dotEnvValues{}, err
+	}
+	apiKey := ""
+	if planner == "api" || executor == "api" {
+		apiKey, err = promptLine(reader, out, "ANTHROPIC_API_KEY (paste your key)")
+		if err != nil {
+			return dotEnvValues{}, err
+		}
+	}
+	return dotEnvValues{Planner: planner, Executor: executor, APIKey: apiKey}, nil
+}
+
+func promptChoice(r *bufio.Reader, w io.Writer, label, def string, valid map[string]bool) (string, error) {
+	for {
+		fmt.Fprintf(w, "%s (default: %s): ", label, def)
+		line, err := r.ReadString('\n')
+		if err != nil && line == "" {
+			return "", err
+		}
+		v := strings.TrimSpace(line)
+		if v == "" {
+			return def, nil
+		}
+		if valid[v] {
+			return v, nil
+		}
+		fmt.Fprintf(w, "  invalid value %q — pick one of api/claude/codex/gemini\n", v)
+	}
+}
+
+func promptLine(r *bufio.Reader, w io.Writer, label string) (string, error) {
+	fmt.Fprintf(w, "%s: ", label)
+	line, err := r.ReadString('\n')
+	if err != nil && line == "" {
+		return "", err
+	}
+	return strings.TrimSpace(line), nil
+}
+
+func renderDotEnv(v dotEnvValues) string {
+	var b strings.Builder
+	b.WriteString("# dualai backend selection — pick one of: api, claude, codex, gemini\n")
+	fmt.Fprintf(&b, "DUALAI_PLANNER_CLI=%s\n", v.Planner)
+	fmt.Fprintf(&b, "DUALAI_EXECUTOR_CLI=%s\n", v.Executor)
+	b.WriteString("\n# Required only if any backend above is set to \"api\"\n")
+	if v.APIKey != "" {
+		fmt.Fprintf(&b, "ANTHROPIC_API_KEY=%s\n", v.APIKey)
+	} else {
+		b.WriteString("# ANTHROPIC_API_KEY=sk-...\n")
+	}
+	return b.String()
+}
+
+const dotEnvTemplate = `# dualai backend selection — pick one of: api, claude, codex, gemini
+DUALAI_PLANNER_CLI=claude
+DUALAI_EXECUTOR_CLI=claude
+
+# Required only if any backend above is set to "api"
+# ANTHROPIC_API_KEY=sk-...
+`
+
+func stdinIsTTY() bool {
+	fi, err := os.Stdin.Stat()
+	if err != nil {
+		return false
+	}
+	return (fi.Mode() & os.ModeCharDevice) != 0
 }
 
 func loadDotEnv(path string) {
