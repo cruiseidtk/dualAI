@@ -18,6 +18,8 @@ type scriptedLLM struct {
 	executorUsage llm.Usage
 }
 
+func (s *scriptedLLM) Preflight(context.Context) error { return nil }
+
 func (s *scriptedLLM) CompletePlanner(context.Context, string, protocol.Observation) (protocol.PlannerDecision, llm.Usage, error) {
 	s.plannerCalls++
 	head := s.planner[0]

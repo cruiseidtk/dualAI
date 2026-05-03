@@ -70,6 +70,7 @@ func runSingle(args []string) error {
 	workdirFlag := fs.String("workdir", "", "cwd-jail root")
 	plannerBackend := fs.String("planner", "", "planner backend")
 	executorBackend := fs.String("executor", "", "executor backend")
+	skipPreflight := fs.Bool("skip-preflight", false, "skip startup backend availability check")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -92,6 +93,11 @@ func runSingle(args []string) error {
 	executorClient, err := llm.NewForRole("executor", *executorBackend)
 	if err != nil {
 		return err
+	}
+	if !*skipPreflight {
+		if err := llm.PreflightRoles(context.Background(), plannerClient, executorClient); err != nil {
+			return err
+		}
 	}
 	sink, cleanup, err := makeSink(!*quiet, !*noWatch)
 	if err != nil {
@@ -117,6 +123,7 @@ func runExecutor(args []string) error {
 	workdirFlag := fs.String("workdir", "", "cwd-jail root for shell + filesystem tools")
 	portFlag := fs.Int("port", 0, "executor control port")
 	quiet := fs.Bool("quiet", false, "suppress live event rendering")
+	skipPreflight := fs.Bool("skip-preflight", false, "skip startup backend availability check")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -127,6 +134,11 @@ func runExecutor(args []string) error {
 	client, err := llm.New(*backend)
 	if err != nil {
 		return err
+	}
+	if !*skipPreflight {
+		if err := client.Preflight(context.Background()); err != nil {
+			return fmt.Errorf("executor unavailable: %w", err)
+		}
 	}
 	server, port, err := control.Listen(*portFlag)
 	if err != nil {
@@ -168,6 +180,7 @@ func runPlanner(args []string) error {
 	noURL := fs.Bool("no-url", false, "skip git-remote URL derivation")
 	backendFlag := fs.String("planner", "", "planner backend")
 	controlPort := fs.Int("control-port", 0, "executor control port")
+	skipPreflight := fs.Bool("skip-preflight", false, "skip startup backend availability check")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -189,6 +202,11 @@ func runPlanner(args []string) error {
 	client, err := llm.NewForRole("planner", *backendFlag)
 	if err != nil {
 		return err
+	}
+	if !*skipPreflight {
+		if err := client.Preflight(context.Background()); err != nil {
+			return fmt.Errorf("planner unavailable: %w", err)
+		}
 	}
 	conn, err := control.Dial("127.0.0.1", port)
 	if err != nil {
@@ -227,17 +245,20 @@ func runWatch(args []string) error {
 
 func runDoctor() error {
 	fmt.Println("dualai doctor")
-	for _, name := range []string{"claude", "codex", "gemini"} {
-		if path, err := exec.LookPath(name); err == nil {
-			fmt.Printf("  ok %-8s %s\n", name, path)
-		} else {
+	ctx := context.Background()
+	for _, name := range llm.KnownCLIBackends {
+		client := llm.CLIClient{Cmd: []string{name}}
+		if err := client.Preflight(ctx); err != nil {
 			fmt.Printf("  missing %-8s\n", name)
+			continue
 		}
+		path, _ := exec.LookPath(name)
+		fmt.Printf("  ok %-8s %s\n", name, path)
 	}
-	if os.Getenv("ANTHROPIC_API_KEY") != "" {
-		fmt.Println("  ok ANTHROPIC_API_KEY")
-	} else {
+	if err := (llm.AnthropicClient{APIKey: os.Getenv("ANTHROPIC_API_KEY")}).Preflight(ctx); err != nil {
 		fmt.Println("  missing ANTHROPIC_API_KEY")
+	} else {
+		fmt.Println("  ok ANTHROPIC_API_KEY")
 	}
 	return nil
 }
@@ -249,12 +270,26 @@ func runServe(args []string) error {
 	workdirFlag := fs.String("workdir", "", "cwd-jail root")
 	plannerBackend := fs.String("planner", "", "planner backend")
 	executorBackend := fs.String("executor", "", "executor backend")
+	skipPreflight := fs.Bool("skip-preflight", false, "skip startup backend availability check")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	workdir, err := resolveWorkdir(*workdirFlag)
 	if err != nil {
 		return err
+	}
+	if !*skipPreflight {
+		plannerClient, err := llm.NewForRole("planner", *plannerBackend)
+		if err != nil {
+			return err
+		}
+		executorClient, err := llm.NewForRole("executor", *executorBackend)
+		if err != nil {
+			return err
+		}
+		if err := llm.PreflightRoles(context.Background(), plannerClient, executorClient); err != nil {
+			return err
+		}
 	}
 	addr := fmt.Sprintf("%s:%d", *host, *port)
 	listener, err := net.Listen("tcp", addr)

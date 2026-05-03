@@ -48,6 +48,10 @@ func (s *Scripted) ExecutorCalls() int {
 	return s.execN
 }
 
+// Preflight always succeeds for the scripted fake; tests that need to
+// simulate a missing backend should construct a different stub.
+func (s *Scripted) Preflight(_ context.Context) error { return nil }
+
 func (s *Scripted) CompletePlanner(_ context.Context, _ string, _ protocol.Observation) (protocol.PlannerDecision, llm.Usage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

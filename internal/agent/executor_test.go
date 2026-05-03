@@ -29,6 +29,8 @@ type fakeLLM struct {
 	action protocol.Action
 }
 
+func (f fakeLLM) Preflight(context.Context) error { return nil }
+
 func (f fakeLLM) CompleteExecutor(context.Context, string, protocol.Observation) (protocol.Action, llm.Usage, error) {
 	return f.action, llm.Usage{Model: "fake", InputTokens: 1, OutputTokens: 1}, nil
 }

@@ -20,6 +20,8 @@ type fakeClient struct {
 	executorCalls int
 }
 
+func (f *fakeClient) Preflight(context.Context) error { return nil }
+
 func (f *fakeClient) CompletePlanner(context.Context, string, protocol.Observation) (protocol.PlannerDecision, llm.Usage, error) {
 	f.plannerCalls++
 	head := f.planner[0]

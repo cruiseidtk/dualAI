@@ -24,8 +24,28 @@ type Usage struct {
 }
 
 type Client interface {
+	Preflight(ctx context.Context) error
 	CompleteExecutor(ctx context.Context, nextGoal string, obs protocol.Observation) (protocol.Action, Usage, error)
 	CompletePlanner(ctx context.Context, goal string, obs protocol.Observation) (protocol.PlannerDecision, Usage, error)
+}
+
+// KnownCLIBackends lists the CLI-based backends recognized by NewForRole.
+// It is the single source of truth used by both Preflight wiring and the
+// `dualai doctor` subcommand so they cannot drift apart.
+var KnownCLIBackends = []string{"claude", "codex", "gemini"}
+
+// PreflightRoles verifies that the planner and executor backends are usable
+// before any expensive work (browser launch, control listener, HTTP serve)
+// begins. Errors are wrapped with the role name so the operator can tell
+// which backend is broken.
+func PreflightRoles(ctx context.Context, planner, executor Client) error {
+	if err := planner.Preflight(ctx); err != nil {
+		return fmt.Errorf("planner unavailable: %w", err)
+	}
+	if err := executor.Preflight(ctx); err != nil {
+		return fmt.Errorf("executor unavailable: %w", err)
+	}
+	return nil
 }
 
 func New(backend string) (Client, error) {
@@ -128,6 +148,16 @@ type CLIClient struct {
 	StripEnv map[string]bool
 }
 
+func (c CLIClient) Preflight(_ context.Context) error {
+	if len(c.Cmd) == 0 || c.Cmd[0] == "" {
+		return errors.New("CLI command is empty")
+	}
+	if _, err := exec.LookPath(c.Cmd[0]); err != nil {
+		return fmt.Errorf("%s not found in PATH: %w", c.Cmd[0], err)
+	}
+	return nil
+}
+
 func (c CLIClient) CompleteExecutor(ctx context.Context, nextGoal string, obs protocol.Observation) (protocol.Action, Usage, error) {
 	prompt := buildPrompt(executorSystem(), executorUser(nextGoal, obs), executorSchemaJSON)
 	var lastErr error
@@ -216,6 +246,13 @@ func (c CLIClient) extractText(raw string) string {
 type AnthropicClient struct {
 	APIKey string
 	Model  string
+}
+
+func (c AnthropicClient) Preflight(_ context.Context) error {
+	if c.APIKey == "" {
+		return errors.New("ANTHROPIC_API_KEY is not set")
+	}
+	return nil
 }
 
 func (c AnthropicClient) CompleteExecutor(ctx context.Context, nextGoal string, obs protocol.Observation) (protocol.Action, Usage, error) {
