@@ -428,7 +428,8 @@ func resolveURL(noURL bool) (*string, error) {
 	}
 	out, err := exec.Command("git", "remote", "get-url", "origin").Output()
 	if err != nil {
-		return nil, fmt.Errorf("current directory is not a git repo or has no origin remote (pass --no-url for code/shell tasks)")
+		fmt.Fprintln(os.Stderr, "[url] (none — no git remote; add one later if you want browser tasks)")
+		return nil, nil
 	}
 	url := normalizeRemote(strings.TrimSpace(string(out)))
 	fmt.Fprintf(os.Stderr, "[url] %s  (from git remote)\n", url)

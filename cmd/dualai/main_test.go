@@ -41,6 +41,33 @@ func TestResolveSSHAliasReadsConfig(t *testing.T) {
 	}
 }
 
+func TestResolveURLNoGitRepoReturnsNilWithoutError(t *testing.T) {
+	dir := t.TempDir()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(cwd)
+
+	got, err := resolveURL(false)
+	if err != nil {
+		t.Fatalf("expected nil error in non-git dir, got %v", err)
+	}
+	if got != nil {
+		t.Fatalf("expected nil URL, got %q", *got)
+	}
+}
+
+func TestResolveURLNoURLFlagReturnsNil(t *testing.T) {
+	got, err := resolveURL(true)
+	if err != nil || got != nil {
+		t.Fatalf("expected (nil, nil), got (%v, %v)", got, err)
+	}
+}
+
 func TestResolveGoalFromArgs(t *testing.T) {
 	goal, err := resolveGoal("dualai run", []string{"hello", "world"})
 	if err != nil {
